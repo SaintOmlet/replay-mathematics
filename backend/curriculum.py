@@ -4,6 +4,7 @@ from .content import TOPICS as LEGACY_TOPICS
 from .content import VARIANTS_PER_FAMILY, PARAMETER_VALUES, generate as legacy_generate
 from .content import linear_isolate, systems_sum, quadratic_tangent
 from . import grade7, grade8, grade9, curriculum_extensions, graph_curriculum, set_curriculum, sat_curriculum, complete_grade7, complete_grade8, complete_grade9, statistics_curriculum
+from . import circle_curriculum, function_curriculum, line_stage4, numeric_stage4, curve_curriculum, figure_stage4, radical_curriculum, algebra_stage4, polygon_symmetry, statistics_stage4, irrational_curriculum, proof_and_models, geometry_concepts_stage4, text_models_stage4, nonlinear_systems_stage4, triangle_constructions, calculator_stage4, geometric_probability_stage4, vector_geometry_stage4, plane_regions_stage4, triangle_similarity_stage4, right_triangle_stage4
 
 LEVELS = ("easy", "medium", "hard")
 LEGACY_LEVELS = {
@@ -23,7 +24,7 @@ EXTRA_FAMILIES = {"linear": linear_isolate, "systems": systems_sum, "quadratics"
 EXTRA_FIRST_SEED = 1000
 EXTRA_PARAMETER_VALUES = 1000
 EXTRA_LAST_SEED = EXTRA_FIRST_SEED + EXTRA_PARAMETER_VALUES ** 2 - 1
-GRADE_MODULES = (grade7, grade8, grade9, curriculum_extensions, graph_curriculum, set_curriculum, complete_grade7, complete_grade8, complete_grade9, statistics_curriculum, sat_curriculum)
+GRADE_MODULES = (grade7, grade8, grade9, curriculum_extensions, graph_curriculum, set_curriculum, complete_grade7, complete_grade8, complete_grade9, statistics_curriculum, circle_curriculum, function_curriculum, line_stage4, numeric_stage4, curve_curriculum, figure_stage4, radical_curriculum, algebra_stage4, polygon_symmetry, statistics_stage4, irrational_curriculum, proof_and_models, geometry_concepts_stage4, text_models_stage4, nonlinear_systems_stage4, triangle_constructions, calculator_stage4, geometric_probability_stage4, vector_geometry_stage4, plane_regions_stage4, triangle_similarity_stage4, right_triangle_stage4, sat_curriculum)
 FAMILY_LEVELS = {key: levels for module in GRADE_MODULES for key, levels in getattr(module,"LEVELS_BY_TOPIC",{}).items()}
 FAMILIES = {key: families for module in GRADE_MODULES for key, families in module.FAMILIES.items()}
 LEGACY_LESSONS = {key: extra for module in GRADE_MODULES for key, extra in module.LEGACY_LESSONS.items()}

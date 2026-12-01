@@ -422,6 +422,62 @@ class StudyStore:
         }
         result["diagnostic"] = explain(question, outcome)
         response = question.get("response", {})
+        if response.get('kind')=='right_triangle':
+            from .right_triangle_stage4 import describe
+            result['answerDisplay']=describe(question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get('kind')=='triangle_similarity':
+            from .triangle_similarity_stage4 import describe
+            result['answerDisplay']=describe(question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get('kind')=='plane_region':
+            from .plane_regions_stage4 import describe
+            result['answerDisplay']=describe(question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get('kind')=='vector_geometry':
+            from .vector_geometry_stage4 import describe
+            result['answerDisplay']=describe(question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get('kind')=='calculator':
+            from .scientific_calculator import describe
+            result['answerDisplay']=describe(question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get('kind')=='triangle_construction':
+            from .triangle_constructions import describe
+            result['answerDisplay']=describe(question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get('kind')=='text_model':
+            from .model_answers import describe
+            result['answerDisplay']=describe(question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get('kind')=='geometry_counterexample':
+            from .geometry_concepts_stage4 import describe
+            result['answerDisplay']=describe(question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get('kind')=='induction':
+            from .function_answers import describe
+            result['answerDisplay']=describe(question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get('kind')=='observations':
+            from .statistics_stage4 import describe,correct_description
+            result['answerDisplay']=correct_description(outcome.get('submitted'),response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get('kind') == 'symmetry':
+            from .polygon_symmetry import describe
+            result['answerDisplay']=describe(question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get('kind') == 'algebra':
+            from .algebra_answers import describe
+            result['answerDisplay']=describe(question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get("kind") == "function":
+            from .function_answers import describe
+            result["answerDisplay"] = describe(question["answer"], response)
+            result["submittedDisplay"] = describe(outcome.get("submitted"), response)
+        if response.get("kind") == "curve":
+            from .graph_answers import describe
+            result["answerDisplay"] = describe(question["answer"],response)
+            result["submittedDisplay"] = describe(outcome['submitted'],response) if outcome.get('submitted') else '—'
         if response.get("kind") == "graph":
             result["answerDisplay"] = graph_description(question["answer"], response)
             result["submittedDisplay"] = graph_description(outcome.get("submitted"), response)

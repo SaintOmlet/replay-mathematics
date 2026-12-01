@@ -209,6 +209,7 @@ function lesson(id, body) {
   if(!t) return missing();
   const demo=body.graph||demos[id];
   const hasDiagram=window.ReplayGeometry?.has(id);
+  const research=window.ReplayDesmosLessons?.get(id);
   const examples=body.examples||[];
   const mistakes=body.mistakes||[];
   const checks=body.checks||[];
@@ -219,6 +220,7 @@ function lesson(id, body) {
     (body.intro?'<p class="lesson-intro">'+mathText(body.intro)+'</p>':'')+
     '<section><h2>Теория</h2><div class="formula">'+mathText(body.formula)+'</div>'+solution(body.theory)+'</section>'+
     (demo?'<div id="lesson-graph"></div>':'')+
+    (research?'<div id="lesson-desmos"></div>':'')+
     (hasDiagram?'<div class="surface" id="lesson-diagram"></div>':'')+
     (examples.length?'<section><h2>Разобранные примеры</h2>'+examples.map(example=>
       '<div class="lesson-example"><p class="result-prompt"><strong>'+mathText(example.prompt)+'</strong></p>'+solution(example.steps)+'</div>').join("")+'</section>':'')+
@@ -237,6 +239,13 @@ function lesson(id, body) {
       routeLink('sat/'+encodeURIComponent(target.id),target.title,'secondary full')).join('')+
     external(links.skills,"Навыки College Board")+'</div>':'')+'</aside></div>');
   mountGraph("#lesson-graph",demo);
+  if (research && window.ReplayDesmos?.mount) {
+    const dispose=window.ReplayDesmos.mount(page.querySelector('#lesson-desmos'),research,active=>{
+      const native=page.querySelector('#lesson-graph');
+      if(native) native.hidden=active;
+    });
+    if(typeof dispose==='function') graphCleanup.push(dispose);
+  }
   if(hasDiagram) {
     const dispose=window.ReplayGeometry.mount(page.querySelector("#lesson-diagram"),id);
     if(typeof dispose==="function") graphCleanup.push(dispose);
@@ -448,7 +457,7 @@ function renderHints(hints) {
 
 function answerFields(q, lang) {
   const response=q.response||{};
-  if(response.kind==="graph"||response.kind==="data_plot") {
+  if(["graph","data_plot","function","curve","symmetry","algebra","observations","induction","geometry_counterexample","text_model","triangle_construction","calculator","vector_geometry","plane_region","triangle_similarity","right_triangle"].includes(response.kind)) {
     return '<input type="hidden" name="answer" id="answer"><div id="graph-answer"></div>';
   }
   const options=response.kind==="choice"&&Array.isArray(response.options)?response.options:
@@ -459,12 +468,17 @@ function answerFields(q, lang) {
         '<span>'+mathText(option.label)+'</span></label>').join("")+'</fieldset>';
   }
   const hints={
+    algebraic_pairs:"Все пары x;y разделяй |. Например sqrt(2);1 | -sqrt(2);1. Нет решений: ∅. Зависимая система: ∞: уравнение всей кривой, например ∞: y=x^2+1.",
     fraction:"Введи точную несократимую дробь, например 3/11. Целый результат можно записать целым числом.",
     pair:"Введи координаты через точку с запятой, например 2;3.",
     interval:"Введи интервал, например (2;5]. Круглая скобка исключает границу, квадратная включает.",
     sequence:"Введи обозначения шагов через запятую в правильном порядке, например c,a,b.",
     roots:"Введи все корни через точку с запятой, например −2;0;2. Если корней нет, введи ∅ или нет решений.",
     expression:"Введи выражение целиком. Степень: x^2, произведение: 2x или 2*x, дробь: (x+1)/(x−2). Соблюдай требуемый вид ответа.",
+    circle_equation:"Введи полное уравнение со знаком =, например (x-1)^2+(y+2)^2=9. Можно раскрыть скобки или поменять стороны равенства. Дроби записывай через /.",
+    radical:"Точный ответ с корнями: sqrt(2), 2*sqrt(3)/5 или √(8/9). Не округляй. Соблюдай требуемый вид: вынос/внесение множителя или отсутствие корней в знаменателе.",
+    algebraic_roots:"Все различные корни через ;. Корни записывай точно: -sqrt(2);sqrt(2) или 1-sqrt(3);1+sqrt(3). Если решений нет, ∅.",
+    algebraic_intervals:"Полное множество: (-inf;1-sqrt(2)] U [1+sqrt(2);+inf). Одиночная точка: {sqrt(2)}, все числа: R, нет решений: ∅. Не округляй границы.",
     interval_set:"Введи всё множество решений. Объединение: (-inf;2] U [5;+inf). Пустое множество: ∅. Все действительные числа: R.",
   };
   const instruction=hints[response.kind]||(lang==="en"?
@@ -544,14 +558,15 @@ function renderQuestion(s, focus=false) {
       else input.value=draft;
     }
   }
-  if(form&&["graph","data_plot"].includes(q.response?.kind)) {
+  if(form&&["graph","data_plot","function","curve","symmetry","algebra","observations","induction","geometry_counterexample","text_model","triangle_construction","calculator","vector_geometry","plane_region","triangle_similarity","right_triangle"].includes(q.response?.kind)) {
     const editor=page.querySelector("#graph-answer");
-    const widget=q.response.kind==="graph"?window.ReplayGraphExercise:window.ReplayDataPlot;
+    const widget=q.response.kind==='right_triangle'?window.ReplayRightTriangle:q.response.kind==='triangle_similarity'?window.ReplayTriangleSimilarity:q.response.kind==='plane_region'?window.ReplayPlaneRegion:q.response.kind==='vector_geometry'?window.ReplayVectorGeometry:q.response.kind==='calculator'?window.ReplayCalculatorExercise:q.response.kind==='triangle_construction'?window.ReplayTriangleConstruction:q.response.geometryDiagram||q.response.kind==='geometry_counterexample'?window.ReplayGeometryQuestion:q.response.statisticsDiagram?window.ReplayObservationsExercise:
+      {graph:window.ReplayGraphExercise,data_plot:window.ReplayDataPlot,function:window.ReplayFunctionExercise,algebra:window.ReplayFunctionExercise,induction:window.ReplayFunctionExercise,text_model:window.ReplayFunctionExercise,curve:window.ReplayCurveExercise,symmetry:window.ReplaySymmetryExercise,observations:window.ReplayObservationsExercise}[q.response.kind];
     if(widget?.mount) {
       const dispose=widget.mount(editor,q.response,page.querySelector("#answer"));
       if(typeof dispose==="function") graphCleanup.push(dispose);
     } else {
-      editor.textContent="Редактор графика не загрузился. Обнови страницу.";
+      editor.textContent="Редактор ответа не загрузился. Обнови страницу.";
       form.querySelector("button[type=submit]").disabled=true;
     }
   }
@@ -560,7 +575,7 @@ function renderQuestion(s, focus=false) {
     saveDraft(s,String(new FormData(form).get("answer")||""));
   });
   if(s.expired) {
-    form?.querySelectorAll("input,button").forEach(control=>{control.disabled=true;});
+    form?.querySelectorAll("input,select,textarea,button").forEach(control=>{control.disabled=true;});
     removeDraft(s);
     const graphControls=page.querySelector("#graph-answer fieldset");
     if(graphControls) graphControls.disabled=true;

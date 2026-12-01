@@ -56,6 +56,7 @@ assert.match(sequence, /<strong>b\.<\/strong> Соединить точки пе
 assert.doesNotMatch(sequence, /type="radio"/, "An ordering task must not become a single-choice answer");
 assert.match(evaluate("answerFields({response:{kind:'choice',options:[{value:'s1',label:'One'}]}},'ru')"), /value="s1"/);
 assert.match(evaluate("answerFields({options:['1/3','1/2']},'en')"), /value="1\/3"/);
+assert.match(evaluate("answerFields({response:{kind:'function'}},'ru')"), /type="hidden".*id="answer".*id="graph-answer"/);
 
 async function checkSubmissionAndExpiry() {
   const events = {};

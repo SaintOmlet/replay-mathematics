@@ -83,5 +83,31 @@
 .graph-parameters .mathlab__control { grid-template-columns:minmax(0,1fr) minmax(55px,85px); }
 .graph-exercise .mathlab__plot { height:clamp(250px,45vw,380px); touch-action:none; }
 .graph-actions { padding:0 14px 10px; }
+.desmos-lab { margin-block:16px; min-width:0; }
+.desmos-lab > h2, .desmos-lab > p, .desmos-actions { margin:0; padding:10px 14px; }
+.desmos-actions { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+.desmos-calculator { width:100%; height:480px; min-width:0; }
+.desmos-calculator[hidden] { display:none; }
+.desmos-frame { display:block; width:100%; height:100%; border:0; }
+.desmos-lab .mathlab__alternative { border-top:1px solid var(--line); }
+.desmos-lab .mathlab__alternative code { overflow-wrap:anywhere; white-space:pre-wrap; }
+.desmos-lab .mathlab__alternative table { width:100%; border-collapse:collapse; }
+.desmos-lab .mathlab__alternative th, .desmos-lab .mathlab__alternative td { text-align:left; padding:5px 8px; border-bottom:1px solid var(--line); }
+@media (max-width:480px) { .desmos-calculator { height:540px; } }
 .mathlab__alternative { padding:10px 14px; overflow-x:auto; }
 .mathlab__alternative summary { cursor:pointer; margin-bottom:8px; }
+.function-exercise { min-width:0; margin-block:12px; }
+.function-plot { display:block; width:100%; height:auto; max-height:340px; background:#fafaf7; }
+.function-fields { display:grid; gap:12px; padding:12px 14px; margin:0; min-width:0; border:0; }
+.function-field { display:grid; gap:4px; min-width:0; }
+.function-field .field { width:100%; min-width:0; }
+.function-exercise .data-table { width:100%; table-layout:fixed; }
+.function-exercise .data-table input { width:100%; min-width:0; }
+.function-exercise .data-table th, .function-exercise .data-table td { overflow-wrap:anywhere; }
+.function-exercise .data-table :is(th,td):last-child { white-space:normal; text-align:left; }
+.function-exercise .mathlab__alternative .data-table th:first-child { width:36%; }
+.function-exercise .mathlab__alternative .data-table :is(th,td):last-child { width:32%; }
+@media (max-width:480px) {
+  .function-exercise .mathlab__alternative { padding-inline:4px; }
+  .function-exercise .data-table { font-size:12px; }
+}

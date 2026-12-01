@@ -218,7 +218,7 @@ def main():
             if isinstance(q["answer"], (int, float)):
                 assert isfinite(q["answer"])
             else:
-                assert q.get("response", {}).get("kind") in ("pair", "interval", "choice", "sequence", "graph", "roots", "interval_set", "expression", "data_plot"), ref
+                assert q.get("response", {}).get("kind") in ("pair", "interval", "choice", "sequence", "graph", "roots", "interval_set", "expression", "data_plot", "circle_equation", "function", "fraction", "curve", "radical", "algebra", "symmetry", "algebraic_roots", "algebraic_intervals", "observations", "induction", "geometry_counterexample", "text_model", "algebraic_pairs", "triangle_construction", "calculator", "vector_geometry", "plane_region", "triangle_similarity", "right_triangle"), ref
                 metrics["structured answers"] += 1
             metrics[f"hints {len(q['hints'])}"] += 1
             metrics[f"solution steps {len(q['solution'])}"] += 1

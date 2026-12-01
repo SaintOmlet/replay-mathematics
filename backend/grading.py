@@ -114,16 +114,68 @@ def options(topic_id, variant, target, bounds=None):
 def structured_matches(raw, response, target):
     if raw is None:
         return False
-    if not isinstance(raw, str) or len(raw) > 512:
+    limit=2048 if response.get('kind')=='observations' else 512
+    if not isinstance(raw, str) or len(raw) > limit:
         raise AnswerError("Проверь формат ответа.")
     kind = response["kind"]
+    if kind=='right_triangle':
+        from .right_triangle_stage4 import matches
+        return matches(raw,response,target)
+    if kind=='triangle_similarity':
+        from .triangle_similarity_stage4 import matches
+        return matches(raw,response,target)
+    if kind=='plane_region':
+        from .plane_regions_stage4 import matches
+        return matches(raw,response,target)
+    if kind=='vector_geometry':
+        from .vector_geometry_stage4 import matches
+        return matches(raw,response,target)
+    if kind=='calculator':
+        from .scientific_calculator import matches
+        return matches(raw,response,target)
+    if kind=='triangle_construction':
+        from .triangle_constructions import matches
+        return matches(raw,response,target)
+    if kind=='algebraic_pairs':
+        from .algebraic_pairs import matches
+        return matches(raw,response,target)
+    if kind=='text_model':
+        from .model_answers import matches
+        return matches(raw,response,target)
+    if kind=='geometry_counterexample':
+        from .geometry_concepts_stage4 import matches
+        return matches(raw,response,target)
+    if kind=='induction':
+        from .induction_answers import matches
+        return matches(raw,response,target)
+    if kind=='observations':
+        from .statistics_stage4 import matches
+        return matches(raw,response,target)
+    if kind in ('algebraic_roots','algebraic_intervals'):
+        from .algebraic_sets import match
+        return match(raw,response,target)
+    if kind == 'symmetry':
+        from .polygon_symmetry import matches
+        return matches(raw,response,target)
+    if kind == 'radical':
+        from .radical_answers import matches
+        return matches(raw,response,target)
+    if kind == 'algebra':
+        from .algebra_answers import matches
+        return matches(raw,response,target)
+    if kind == "function":
+        from .function_answers import matches
+        return matches(raw,response,target)
+    if kind == "circle_equation":
+        from .circle_equations import matches
+        return matches(raw,response,target)
     if kind == "data_plot":
         from .data_plots import matches
         return matches(raw,response,target)
     if kind == "expression":
         from .expressions import matches
         return matches(raw,response,target)
-    if kind == "graph":
+    if kind in ("graph","curve"):
         from .graph_answers import matches
         return matches(raw,response,target)
     if kind in ("roots", "interval_set"):

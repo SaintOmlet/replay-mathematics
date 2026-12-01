@@ -8,7 +8,7 @@ from . import grading, solution_sets
 from .content import PARAMETER_VALUES, VARIANTS_PER_FAMILY
 
 
-GRAPH_KEYS = {"line": {"m", "b"}, "parabola": {"a", "h", "k"}}
+GRAPH_KEYS = {"line": {"m", "b"}, "parabola": {"a", "h", "k"}, "circle": {"h", "k", "r2"}}
 
 
 def _graph_parameters(raw, response):
@@ -59,6 +59,12 @@ def graph_description(raw, response):
         values = _graph_parameters(raw, response)
         if values is None:
             return None
+        if response["model"] == "circle":
+            if values['r2'] <= 0:
+                return None
+            first = "x²" if values['h'] == 0 else "(" + _constant("x", -values['h']) + ")²"
+            second = "y²" if values['k'] == 0 else "(" + _constant("y", -values['k']) + ")²"
+            return first + " + " + second + " = " + _number(values['r2'])
         if response["model"] == "line":
             if values["m"] == 0:
                 return "y = " + _number(values["b"])
@@ -83,6 +89,11 @@ def _graph_difference(raw, question, response):
     if len(changed) != 1:
         return None
     parameter = changed[0]
+    if response["model"] == "circle":
+        if parameter == "r2":
+            return "Центр выбран верно. Проверь квадрат радиуса: справа в уравнении стоит r², а не r."
+        axis = "абсциссу" if parameter == "h" else "ординату"
+        return f"Квадрат радиуса и другая координата центра выбраны верно. Проверь {axis} центра и знак в скобке: (x−h)²+(y−k)²=r²."
     if response["model"] == "line":
         if parameter == "b":
             return "Наклон совпадает с условием. Проверь пересечение с осью Oy: при x=0 ордината равна b."
@@ -170,6 +181,36 @@ def _linear_difference(raw, question):
     return None
 
 
+def _function_difference(raw, question, response):
+    from .function_answers import matches
+    actual, expected = json.loads(raw), json.loads(question['answer'])
+    if (not isinstance(actual,dict) or not isinstance(expected,dict)
+            or set(actual) != set(expected)):
+        return None
+    incorrect = []
+    incorrect_keys = set()
+    for field in response['fields']:
+        key = field['key']
+        if not matches(json.dumps({key:actual[key]}), {'fields':[field]},
+                       json.dumps({key:expected[key]})):
+            incorrect.append(field['label'])
+            incorrect_keys.add(key)
+    if not incorrect:
+        return None
+    tips = []
+    if 'domain' in incorrect_keys:
+        tips.append('В D нужны все допустимые x, с учётом исключений и границ.')
+    if 'range' in incorrect_keys:
+        tips.append('В E нужны все достигаемые y; исключение одного x не всегда исключает его y.')
+    if incorrect_keys.intersection({'isFunction','ambiguous'}):
+        tips.append('У одного x не должно быть разных y. Одинаковые y у разных x разрешены.')
+    if 'formula' in incorrect_keys:
+        tips.append('Сверь правило с каждым заданным входом и указанным классом функций.')
+    if any(key.startswith('y') for key in incorrect_keys):
+        tips.append('Подставь каждый вход в исходное правило, сохраняя знаки и дроби.')
+    return 'Проверь поля: ' + '; '.join(incorrect) + '. ' + ' '.join(tips)
+
+
 def explain(question, outcome):
     """Give feedback only after a real incorrect submission, including old data."""
     if not isinstance(question, dict) or not isinstance(outcome, dict):
@@ -184,6 +225,8 @@ def explain(question, outcome):
         return None
     try:
         kind = response.get("kind")
+        if kind == "function":
+            return _function_difference(raw, question, response)
         if kind == "graph":
             return _graph_difference(raw, question, response)
         if kind == "roots":

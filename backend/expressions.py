@@ -249,11 +249,32 @@ class Expression:
         return coefficient**multiplicity, Counter({factor: multiplicity})
 
 
+def polynomial_syntax(expression, node=None):
+    """Keep polynomial input from hiding exclusions by algebraic cancellation."""
+    node=expression.tree if node is None else node
+    def variable(tree):
+        return tree[0]=='variable' or tree[0]!='number' and any(variable(child) for child in tree[1:])
+    if node[0] in ('number','variable'):
+        return True
+    if node[0]=='/' and variable(node[2]):
+        return False
+    if node[0]=='^':
+        if variable(node[2]):
+            return False
+        numerator,denominator=expression.evaluate(node[2])
+        exponent=numerator.get(expression.zero,Fraction(0))/denominator[expression.zero]
+        if exponent<=0 and variable(node[1]):
+            return False
+    return all(polynomial_syntax(expression,child) for child in node[1:])
+
+
 def matches(raw, response, target):
     if raw is None:
         return False
     variables = response.get("variables", ["x"])
     actual, expected = Expression(raw, variables), Expression(str(target), variables)
+    if response.get('polynomialOnly') and not polynomial_syntax(actual):
+        raise AnswerError('Запиши многочлен без переменных в знаменателях и без неположительных степеней переменных.')
     if multiply(actual.value[0], expected.value[1]) != multiply(expected.value[0], actual.value[1]):
         return False
     form = response.get("form", "any")

@@ -14,7 +14,7 @@ from contextlib import contextmanager
 import time
 from urllib.parse import unquote, urlsplit
 
-from . import coach
+from . import coach, desmos
 from .storage import ApiError, StudyStore
 
 
@@ -61,6 +61,10 @@ class AppServer(ThreadingHTTPServer):
         super().__init__(address, Handler)
         self.store = store
         self.coach_limiter = CoachLimiter()
+        self.desmos_configuration = desmos.configuration(store.path.parent)
+        self.security_policy = desmos.security_policy(
+            SECURITY_POLICY, self.desmos_configuration["available"]
+        )
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -138,12 +142,21 @@ class Handler(BaseHTTPRequestHandler):
         if method in ("GET", "HEAD"):
             if path == "/api/health":
                 return {"status": "ok"}
+            if path == "/api/integrations/desmos":
+                return dict(self.server.desmos_configuration)
             if path == "/api/catalog":
                 return {**store.catalog(), "coachAvailable": coach.available()}
             if path == "/api/progress":
                 return store.progress()
         if method == "POST" and path == "/api/sessions":
             return store.start(payload)
+        if method == 'POST' and path == '/api/tools/calculate':
+            from .scientific_calculator import calculate
+            from .grading import AnswerError
+            if set(payload)!={'expression'}:
+                raise ApiError(400,'Передай только арифметическое выражение.')
+            try:return calculate(payload['expression'])
+            except AnswerError as error:raise ApiError(400,str(error)) from None
         lesson_match = LESSON_ROUTE.fullmatch(path)
         if lesson_match:
             topic_id, action = lesson_match.groups()
@@ -179,21 +192,30 @@ class Handler(BaseHTTPRequestHandler):
             mime = "application/javascript"
         if mime.startswith("text/") or file.suffix in (".json", ".js"):
             mime += "; charset=utf-8"
-        self.send_bytes(200, file.read_bytes(), mime)
+        policy = None
+        resource_policy = "same-origin"
+        if self.server.desmos_configuration["available"]:
+            if path == "/desmos-frame.html":
+                policy = desmos.frame_security_policy()
+            elif path == "/desmos-frame.js":
+                # An opaque sandbox origin must be able to load its public boot
+                # script, but never receives access to the configuration API.
+                resource_policy = "cross-origin"
+        self.send_bytes(200, file.read_bytes(), mime, policy, resource_policy)
 
     def send_json(self, status, data):
         body = json.dumps(data, ensure_ascii=False).encode("utf-8")
         self.send_bytes(status, body, "application/json; charset=utf-8")
 
-    def send_bytes(self, status, body, mime):
+    def send_bytes(self, status, body, mime, policy=None, resource_policy="same-origin"):
         self.send_response(status)
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Content-Security-Policy", SECURITY_POLICY)
+        self.send_header("Content-Security-Policy", policy or self.server.security_policy)
         self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header("Cross-Origin-Resource-Policy", resource_policy)
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)

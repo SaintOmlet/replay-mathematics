@@ -7,29 +7,39 @@
   const fmt = value => format.format(Math.abs(value)<1e-10 ? 0 : value);
 
   function evaluate(model, parameters, x) {
+    if(model==='circle') return undefined; // A circle is not a single-valued function y(x).
     return model==='line' ? parameters.m*x+parameters.b : parameters.a*(x-parameters.h)**2+parameters.k;
   }
 
   function formula(model, p) {
     const signed = value => value<0 ? ' − '+fmt(-value) : ' + '+fmt(value);
+    if(model==='circle') {
+      const radius=Math.sqrt(p.r2);
+      const radiusText=Number.isInteger(Math.sqrt(4*p.r2))?fmt(radius):'√'+fmt(p.r2)+' ≈ '+fmt(radius);
+      return '(x'+signed(-p.h)+')² + (y'+signed(-p.k)+')² = '+fmt(p.r2)+'; r = '+radiusText;
+    }
     return model==='line' ? 'y = '+fmt(p.m)+'x'+signed(p.b) :
       'y = '+fmt(p.a)+'(x'+signed(-p.h)+')²'+signed(p.k);
   }
 
   function initialValues(spec, draft) {
+    if(!draft) return Object.fromEntries(spec.parameters.map(p=>[p.key,p.initial]));
     let saved;
-    try { saved=JSON.parse(draft||'null'); } catch { saved=null; }
+    try { saved=JSON.parse(draft); } catch { saved=null; }
+    const object=saved&&typeof saved==='object'&&!Array.isArray(saved);
     return Object.fromEntries(spec.parameters.map(parameter=>{
-      const candidate=saved?.[parameter.key];
-      const valid=candidate===null||typeof candidate==='number'&&Number.isFinite(candidate);
-      return [parameter.key,valid?candidate:parameter.initial];
+      const candidate=object?saved[parameter.key]:null;
+      // Retain invalid finite numbers for correction. Missing or nonnumeric
+      // values become blank, never a silently correct default submission.
+      return [parameter.key,typeof candidate==='number'&&Number.isFinite(candidate)?candidate:null];
     }));
   }
 
   function validParameter(spec, parameter, value) {
     const steps=(value-parameter.min)/parameter.step;
     return typeof value==='number'&&Number.isFinite(value)&&value>=parameter.min&&value<=parameter.max&&
-      Math.abs(steps-Math.round(steps))<1e-9&&!(spec.model==='parabola'&&parameter.key==='a'&&value===0);
+      Math.abs(steps-Math.round(steps))<1e-9&&!(spec.model==='parabola'&&parameter.key==='a'&&value===0)&&
+      !(spec.model==='circle'&&parameter.key==='r2'&&value<=0);
   }
 
   function mount(element, spec, answer) {
@@ -52,7 +62,8 @@
     canvas.setAttribute('role','img');
     const instructions=document.createElement('p');
     instructions.className='mathlab__result';
-    instructions.textContent=spec.model==='line' ?
+    instructions.textContent=spec.model==='circle' ?
+      'Задай обе координаты центра и квадрат радиуса r². Центр можно перетаскивать в любом направлении; точка справа меняет радиус. Для r²>0 радиус равен √r². Квадрат радиуса отправляется точно, а рисунок и иррациональные координаты приближены.' : spec.model==='line' ?
       'Меняй коэффициенты или перетаскивай отмеченные точки по вертикали. Точка на оси y задаёт b, точка при x=1 — наклон.' :
       'Меняй коэффициенты или перетаскивай вершину. Вторую отмеченную точку при x=h+1 двигай по вертикали для изменения a.';
     if(spec.reference) instructions.textContent+=' Заданный график показан зелёным пунктиром.';
@@ -91,18 +102,27 @@
         const input=inputs.get(parameter.key);
         return [parameter.key,input.value===''?null:Number(input.value)];
       })));
-      const invalid=[...inputs.values()].some(input=>input.value===''||!input.validity.valid)||spec.model==='parabola'&&Number(inputs.get('a').value)===0;
+      const invalid=spec.parameters.some(p=>{ const input=inputs.get(p.key); return input.value===''||!input.validity.valid||!validParameter(spec,p,Number(input.value)); });
       inputStatus.hidden=!invalid;
-      inputStatus.textContent=invalid?'Проверь все параметры и их диапазоны. Для параболы a≠0. Предпросмотр показывает последний допустимый график.':'';
+      inputStatus.textContent=invalid?'Проверь все параметры и их диапазоны. '+(spec.model==='circle'?'Квадрат радиуса r² должен быть положительным. ':spec.model==='parabola'?'Для параболы a≠0. ':'')+'Предпросмотр показывает последний допустимый график.':'';
     }
 
     function updateTable() {
-      const headers=['x',...(spec.reference?['Заданный график']:[]),'Твой график'];
+      const headers=spec.model==='circle'?['Точка твоей окружности','x (приближённо)','y (приближённо)']:['x',...(spec.reference?['Заданный график']:[]),'Твой график'];
       const head=document.createElement('thead');
       const row=document.createElement('tr');
       headers.forEach(label=>{ const cell=document.createElement('th'); cell.scope='col';cell.textContent=label;row.append(cell); });
       head.append(row);
       const body=document.createElement('tbody');
+      if(spec.model==='circle') {
+        const r=Math.sqrt(state.r2);
+        [['Правая',state.h+r,state.k],['Верхняя',state.h,state.k+r],['Левая',state.h-r,state.k],['Нижняя',state.h,state.k-r]].forEach(values=>{
+          const tr=document.createElement('tr');
+          values.forEach((value,index)=>{ const cell=document.createElement(index===0?'th':'td');if(index===0) cell.scope='row';cell.textContent=index===0?value:fmt(value);tr.append(cell); });
+          body.append(tr);
+        });
+        table.replaceChildren(head,body);return;
+      }
       const samples=spec.points?.length ? spec.points.map(p=>p.x) : [-2,-1,0,1,2];
       const center=spec.model==='parabola'?state.h:0;
       const xs=[...new Set([...samples,center-1,center,center+1])].sort((a,b)=>a-b);
@@ -120,7 +140,7 @@
     }
 
     function handles() {
-      return spec.model==='line' ? [[0,state.b],[1,state.m+state.b]] :
+      return spec.model==='circle' ? [[state.h,state.k],[state.h+Math.sqrt(state.r2),state.k]] : spec.model==='line' ? [[0,state.b],[1,state.m+state.b]] :
         [[state.h,state.k],[state.h+1,state.a+state.k]];
     }
 
@@ -135,10 +155,26 @@
         if(!context||canvas.clientWidth<75) return;
         context.clearRect(0,0,canvas.width,canvas.height);
         plot=window.MathLab.createPlot(canvas,context);
-        const view=spec.view||{xmin:-10,xmax:10,ymin:-10,ymax:10};
-        const domain=plot.axes([view.xmin,view.xmax],[view.ymin,view.ymax],false,view);
-        if(spec.reference) plot.curve(x=>evaluate(spec.reference.model,spec.reference.parameters,x),domain,{color:green,dash:[7,5]});
-        plot.curve(x=>evaluate(spec.model,state,x),domain,{color:blue});
+        let view=spec.view||{xmin:-10,xmax:10,ymin:-10,ymax:10};
+        if(spec.model==='circle') {
+          const r=Math.sqrt(state.r2)+1;
+          view={xmin:Math.min(view.xmin,state.h-r),xmax:Math.max(view.xmax,state.h+r),
+            ymin:Math.min(view.ymin,state.k-r),ymax:Math.max(view.ymax,state.k+r)};
+        }
+        const domain=plot.axes([view.xmin,view.xmax],[view.ymin,view.ymax],spec.model==='circle',view);
+        function circle(parameters,color) {
+          const radius=Math.sqrt(parameters.r2);
+          const points=Array.from({length:181},(_,index)=>{
+            const angle=2*Math.PI*index/180;return [parameters.h+radius*Math.cos(angle),parameters.k+radius*Math.sin(angle)];
+          });
+          plot.path(points,color);
+        }
+        if(spec.reference) {
+          if(spec.reference.model==='circle') {context.save();context.setLineDash([7,5]);circle(spec.reference.parameters,green);context.restore();}
+          else plot.curve(x=>evaluate(spec.reference.model,spec.reference.parameters,x),domain,{color:green,dash:[7,5]});
+        }
+        if(spec.model==='circle') circle(state,blue);
+        else plot.curve(x=>evaluate(spec.model,state,x),domain,{color:blue});
         (spec.points||[]).forEach(point=>plot.point(point.x,point.y,green,5));
         handles().forEach(([x,y])=>plot.point(x,y,blue,6));
       });
@@ -165,21 +201,23 @@
       slider.type='range';slider.min=input.min;slider.max=input.max;slider.step=input.step;slider.value=String(state[parameter.key]);
       slider.setAttribute('aria-label',parameter.label+' — ползунок');
       input.addEventListener('input',()=>{
+        if(disposed||controls.disabled) return;
         if(input.value!==''&&input.validity.valid&&validParameter(spec,parameter,Number(input.value))) {
           state[parameter.key]=Number(input.value);slider.value=input.value;draw();
         }
         syncAnswer();
       });
-      slider.addEventListener('input',()=>{setParameter(parameter,Number(slider.value));syncAnswer();draw();});
+      slider.addEventListener('input',()=>{if(disposed||controls.disabled) return;setParameter(parameter,Number(slider.value));syncAnswer();draw();});
       inputs.set(parameter.key,input);sliders.set(parameter.key,slider);
       wrapper.append(label,input,slider);controls.append(wrapper);
     }
     reset.addEventListener('click',()=>{
+      if(disposed||controls.disabled) return;
       spec.parameters.forEach(parameter=>setParameter(parameter,parameter.initial));
       syncAnswer();draw();answer.dispatchEvent(new Event('input',{bubbles:true}));
     });
     canvas.addEventListener('pointerdown',event=>{
-      if(!plot||controls.disabled) return;
+      if(disposed||!plot||controls.disabled) return;
       const bounds=canvas.getBoundingClientRect();
       const x=event.clientX-bounds.left,y=event.clientY-bounds.top;
       const distances=handles().map(([hx,hy])=>{
@@ -191,10 +229,10 @@
       event.preventDefault();canvas.setPointerCapture(event.pointerId);
     });
     canvas.addEventListener('pointermove',event=>{
-      if(drag===null||!plot||controls.disabled) return;
+      if(disposed||drag===null||!plot||controls.disabled) return;
       const bounds=canvas.getBoundingClientRect();
       const [x,y]=plot.coordinates(event.clientX-bounds.left,event.clientY-bounds.top);
-      const values=spec.model==='line' ? (drag===0?{b:y}:{m:y-state.b}) :
+      const values=spec.model==='circle' ? (drag===0?{h:x,k:y}:{r2:(x-state.h)**2+(y-state.k)**2}) : spec.model==='line' ? (drag===0?{b:y}:{m:y-state.b}) :
         (drag===0?{h:x,k:y}:{a:y-state.k});
       spec.parameters.filter(parameter=>Object.hasOwn(values,parameter.key)).forEach(parameter=>setParameter(parameter,values[parameter.key]));
       syncAnswer();draw();answer.dispatchEvent(new Event('input',{bubbles:true}));

@@ -8,12 +8,13 @@ from collections import Counter, defaultdict
 import json
 from pathlib import Path
 import re
+from datetime import date
 
-from backend import complete_grade7, complete_grade8, complete_grade9, statistics_curriculum
+from backend import complete_grade7, complete_grade8, complete_grade9, statistics_curriculum, circle_curriculum, function_curriculum, line_stage4, numeric_stage4, curve_curriculum, figure_stage4, radical_curriculum, algebra_stage4, polygon_symmetry, statistics_stage4, irrational_curriculum, proof_and_models, geometry_concepts_stage4, text_models_stage4, nonlinear_systems_stage4, triangle_constructions, calculator_stage4, geometric_probability_stage4, vector_geometry_stage4, plane_regions_stage4, triangle_similarity_stage4, right_triangle_stage4
 from backend.curriculum import TOPICS, TOPIC_BY_ID
 
 ROOT=Path(__file__).resolve().parent
-MODULES=(complete_grade7,complete_grade8,complete_grade9,statistics_curriculum)
+MODULES=(complete_grade7,complete_grade8,complete_grade9,statistics_curriculum,circle_curriculum,function_curriculum,line_stage4,numeric_stage4,curve_curriculum,figure_stage4,radical_curriculum,algebra_stage4,polygon_symmetry,statistics_stage4,irrational_curriculum,proof_and_models,geometry_concepts_stage4,text_models_stage4,nonlinear_systems_stage4,triangle_constructions,calculator_stage4,geometric_probability_stage4,vector_geometry_stage4,plane_regions_stage4,triangle_similarity_stage4,right_triangle_stage4)
 RANK={"A":0,"T":1,"R":1,"P":2,"F":3}
 CODE=re.compile(r"[789]\.\d+\.\d+\.\d+")
 
@@ -25,7 +26,13 @@ def rows(text):
             yield index,cells
 
 
-def collect(update=False):
+def collect(update=False, reviewed_goals=None, review_date='2026-11-19'):
+    date.fromisoformat(review_date)
+    reviewed = set(reviewed_goals) if reviewed_goals is not None else None
+    if reviewed is not None:
+        known={(subject,cells[1]) for subject in ('algebra','geometry')
+               for _,cells in rows((ROOT/(subject+'.md')).read_text(encoding='utf8'))}
+        assert reviewed <= known, 'Unknown reviewed goal'
     evidence=defaultdict(list)
     for module in MODULES:
         for item in module.GOAL_EVIDENCE:
@@ -43,37 +50,40 @@ def collect(update=False):
         for index,cells in subject_rows:
             key=(subject,cells[1])
             additions=evidence.pop(key,[])
-            if additions and update:
+            if additions and update and (reviewed is None or key in reviewed):
                 best=max(additions,key=lambda item:RANK[item['status']])['status']
                 status=max((cells[4],best),key=RANK.__getitem__)
                 # The old independent evidence remains valid when the new
                 # module adds only a limited subskill to an already full goal.
-                notes=list(dict.fromkeys(f"`{item['topic']}`: {item['evidence']}" for item in additions if item['status']==best))
+                notes=list(dict.fromkeys(f"`{item['topic']}`: {item['evidence']}".replace('|','∣') for item in additions if item['status']==best))
                 old=cells[5].split(' Дополнение 19 ноября:')[0]
                 cells[5]=(' '.join(notes) if RANK[best]>=RANK[cells[4]] else old+' Дополнение 19 ноября: '+' '.join(notes))
                 cells[4]=status
                 lines[index]='| '+' | '.join(cells[1:-1])+' |'
             result.append({'subject':subject,'code':cells[1],'section':cells[2],
                            'goal':cells[3],'status':cells[4],'evidence':cells[5]})
-        if update:
-            notice='> Актуальная сверка: 19 ноября 2026. Поцелевые строки обновлены после проверки новых уроков и форматов. Текущие итоги и оставшиеся ограничения — в [COVERAGE.md](COVERAGE.md). Числовые таблицы и описания проходов 17–18 ноября ниже сохранены как история.'
+        if update and (reviewed is None or any(key[0] == subject for key in reviewed)):
+            notice=f'> Сверка {review_date}: обновлены только рассмотренные основания учебных целей. Текущие итоги — в [COVERAGE.md](COVERAGE.md); прежние описания сохранены как история.'
             if notice not in lines:
                 lines[2:2]=[notice,'']
             path.write_text('\n'.join(lines)+'\n',encoding='utf8')
     assert not evidence,('Evidence refers to a goal absent from the source matrix',list(evidence))
+    if reviewed is not None:
+        assert reviewed <= {(row['subject'],row['code']) for row in result}, 'Unknown reviewed goal'
     return result
 
 
-def write_report(goals):
+def write_report(goals, review_date='2026-11-19'):
+    date.fromisoformat(review_date)
     counts=Counter(row['status'] for row in goals)
     school=[t for t in TOPICS if not t.get('satOnly')]
     sat=[t for t in TOPICS if t.get('satOnly')]
-    report={'date':'2026-11-19','goals':len(goals),'counts':dict(counts),
+    report={'date':review_date,'goals':len(goals),'counts':dict(counts),
             'topics':len(TOPICS),'schoolTopics':len(school),'satTransferTopics':len(sat),
             'families':sum(t['families'] for t in TOPICS),
             'variants':sum(t['variants'] for t in TOPICS),'rows':goals}
     (ROOT/'course-coverage.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf8')
-    lines=['# Покрытие курса на 19 ноября 2026','',
+    lines=[f'# Покрытие курса на {review_date}','',
            f"В каталоге {len(school)} школьный блок и {len(sat)} отдельных блоков переноса навыков в SAT. Всего {report['families']} семейств и {report['variants']:,} индексируемых вариантов. Варианты одной семьи используют один метод; число вариантов не является числом разных навыков.",
            '', 'F означает теорию, разбор и самостоятельную проверку ключевого действия. P означает реальное, но неполное покрытие. A — отсутствие учебного действия. Источники кодов и ограничения сверки редакции программы сохранены в [алгебре](algebra.md) и [геометрии](geometry.md). Программа НИШ отдельно не сопоставлялась.',
            '', '| Предмет / класс | Целей | F | P | T | A |','|---|---:|---:|---:|---:|---:|']
@@ -99,5 +109,8 @@ def write_report(goals):
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--update-matrices',action='store_true')
+    parser.add_argument('--date',default='2026-11-19',help='Review date in YYYY-MM-DD form')
+    parser.add_argument('--reviewed-goal',action='append',help='Update only this reviewed subject:code (repeatable)')
     args=parser.parse_args()
-    print(json.dumps(write_report(collect(args.update_matrices)),ensure_ascii=False))
+    selected={tuple(value.split(':',1)) for value in args.reviewed_goal} if args.reviewed_goal else None
+    print(json.dumps(write_report(collect(args.update_matrices,selected,args.date),args.date),ensure_ascii=False))
