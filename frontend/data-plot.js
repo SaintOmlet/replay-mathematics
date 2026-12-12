@@ -55,7 +55,7 @@
     const help=document.createElement('p'); help.id='data-plot-help'; help.className='muted compact-copy';
     help.textContent='Введи все значения. Допустимы числа и точные дроби, например 5/3. '+
       (spec.mode==='frequency_table'?'Сумма частот должна равняться объёму выборки.':'График обновляется по твоим значениям; правильность проверяется после отправки.');
-    fieldset.append(help);
+    fieldset.append(window.ReplayInputHelp?.prepare(help,spec.mode==='frequency_table'?'Заполни частоты; их сумма равна объёму выборки.':'Заполни таблицу числами или дробями.')||help);
     let svg,alternative;
     if(spec.mode!=='frequency_table') {
       svg=document.createElementNS(svgNS,'svg');

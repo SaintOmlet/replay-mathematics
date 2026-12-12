@@ -17,7 +17,7 @@
   }
   function mount(container,spec,answer) {
     const wrapper=document.createElement('section'),heading=document.createElement('h3');heading.textContent='Твоя область по введённым неравенствам';wrapper.append(heading);
-    const help=document.createElement('p');help.className='mathlab__result';help.textContent='Заливка и границы строятся только из твоего ввода. Пунктир означает строгий знак; сплошная линия включает границу. Рисунок приближён; окно не ограничивает математическую область. Точная проверка — после сдачи.';wrapper.append(help);
+    const help=document.createElement('p');help.className='mathlab__result';help.textContent='Заливка и границы строятся только из твоего ввода. Пунктир означает строгий знак; сплошная линия включает границу. Рисунок приближён; окно не ограничивает математическую область. Точная проверка — после сдачи.';wrapper.append(window.ReplayInputHelp?.prepare(help,'Введи неравенства: пунктир — строгая граница, сплошная — включённая.')||help);
     const svg=document.createElementNS(NS,'svg');svg.setAttribute('class','function-plot');svg.setAttribute('viewBox','0 0 600 420');svg.setAttribute('role','img');wrapper.append(svg);
     const summary=document.createElement('p');summary.className='mathlab__result';summary.setAttribute('aria-live','polite');wrapper.append(summary);
     const form=document.createElement('div');wrapper.append(form);container.replaceChildren(wrapper);

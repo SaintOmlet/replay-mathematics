@@ -64,7 +64,8 @@
       } catch { /* Restore no fabricated default data from broken drafts. */ }
     }
     const id='observations-'+(++sequence),fieldset=element('fieldset',undefined,'function-exercise observations-exercise');fieldset.append(element('legend','Твои собственные наблюдения'));
-    fieldset.append(element('p','Выбери неперсональную тему и единый способ измерения. Сначала запиши все наблюдения, включая повторы, затем самостоятельно составь таблицу. Частоты, доли и объём не подставляются автоматически. Система проверяет согласованность; реальное происхождение данных из чисел не устанавливается.','mathlab__result'));
+    const help=element('p','Выбери неперсональную тему и единый способ измерения. Сначала запиши все наблюдения, включая повторы, затем самостоятельно составь таблицу. Частоты, доли и объём не подставляются автоматически. Система проверяет согласованность; реальное происхождение данных из чисел не устанавливается.','mathlab__result');
+    fieldset.append(window.ReplayInputHelp?.prepare(help,'Выбери тему без личных данных, запиши наблюдения и составь таблицу.')||help);
     const topicInput=element('input',undefined,'field');topicInput.type='text';topicInput.value=topic;topicInput.maxLength=80;topicInput.required=true;topicInput.id=id+'-topic';topicInput.setAttribute('data-observations-field','topic');topicInput.setAttribute('data-graph-parameter','topic');
     const topicLabel=element('label','Тема и единицы измерения');topicLabel.htmlFor=topicInput.id;fieldset.append(topicLabel,topicInput);
     const methodInput=element('textarea',undefined,'field');methodInput.value=method;methodInput.maxLength=200;methodInput.required=true;methodInput.id=id+'-method';methodInput.setAttribute('data-observations-field','method');

@@ -4,7 +4,7 @@
   function mount(container,spec,answer) {
     const section=document.createElement('section'),tool=document.createElement('fieldset'),legend=document.createElement('legend');
     legend.textContent='Вычислитель';tool.append(legend);
-    const help=document.createElement('p');help.className='mathlab__result';help.textContent='Введи числа, скобки, + − * / ^ и sqrt. Например (2+3)/8. Вычисление не заполняет ответ за тебя. Дисплей показывает 10 значащих цифр; E означает степень10.';tool.append(help);
+    const help=document.createElement('p');help.className='mathlab__result';help.textContent='Введи числа, скобки, + − * / ^ и sqrt. Например (2+3)/8. Вычисление не заполняет ответ за тебя. Дисплей показывает 10 значащих цифр; E означает степень10.';tool.append(window.ReplayInputHelp?.prepare(help,'Вычисли выражение; ответ запиши отдельно.')||help);
     const label=document.createElement('label'),input=document.createElement('input'),id='calculator-tool-'+(++sequence);
     label.htmlFor=id;label.textContent='Выражение для вычислителя';input.id=id;input.type='text';input.maxLength=160;input.autocomplete='off';input.spellcheck=false;input.setAttribute('aria-label',label.textContent);
     const button=document.createElement('button');button.type='button';button.textContent='Вычислить';button.className='btn secondary';

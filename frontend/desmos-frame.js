@@ -112,6 +112,7 @@
     calculator = window.Desmos.GraphingCalculator(host, {
       language:'ru', images:false, pasteGraphLink:false, links:false,
       capExpressionSize:true, autosize:true, degreeMode:specification?.degreeMode || false,
+      lockViewport:false, zoomButtons:true, settingsMenu:true,
       expressionsCollapsed:!!window.matchMedia?.('(max-width: 600px)').matches,
     });
     if (!calculator || typeof calculator.destroy !== 'function') throw new Error();
@@ -204,6 +205,25 @@
         if (calculator) create();
       } else if (data.type === 'replay-desmos-save') {
         if (data.revision === undefined || data.revision === revision) capture();
+      } else if (data.type === 'replay-desmos-view' && data.revision === revision && calculator && methods) {
+        if (!['wide','lesson','left','right','up','down'].includes(data.mode)) return;
+        let bounds = data.mode === 'wide' ? {left:-50,right:50,bottom:-50,top:50} : specification?.bounds;
+        if(['left','right','up','down'].includes(data.mode)) {
+          try {
+            const current=calculator.graphpaperBounds?.mathCoordinates;
+            if(!current||!['left','right','top','bottom'].every(key=>Number.isFinite(current[key]))||current.right<=current.left||current.top<=current.bottom)throw new Error();
+            const dx=(current.right-current.left)*({left:-.25,right:.25}[data.mode]||0);
+            const dy=(current.top-current.bottom)*({down:-.25,up:.25}[data.mode]||0);
+            bounds={left:current.left+dx,right:current.right+dx,bottom:current.bottom+dy,top:current.top+dy};
+            if(Object.values(bounds).some(value=>!Number.isFinite(value)||Math.abs(value)>1000000))return;
+          }catch{send('replay-desmos-pan-unavailable');return;}
+        }
+        if (!bounds) return;
+        try {
+          methods.setMathBounds({...bounds});
+          changed = true;
+          capture();
+        } catch { send('replay-desmos-view-unavailable'); }
       }
     } catch { error(); }
   }

@@ -53,9 +53,10 @@
     const table=document.createElement('table');table.className='data-table';details.append(summary,table);
     const actions=document.createElement('div');actions.className='graph-actions';
     const reset=document.createElement('button');reset.type='button';reset.className='btn plain compact';reset.textContent='Сбросить построение';actions.append(reset);
-    card.append(heading,canvas,instructions,status,controls,actions,details);element.replaceChildren(card);
+    const instructionView=window.ReplayInputHelp?.prepare(instructions,'Измени коэффициенты графика.')||instructions;
+    card.append(heading,canvas,status,controls,actions,instructionView,details);element.replaceChildren(card);
     const inputs=new Map(),sliders=new Map(),listeners=[];
-    const context=canvas.getContext('2d');let disposed=false,frame=0;
+    const context=canvas.getContext('2d');let disposed=false,frame=0,plot=null,navigation=null;
     const listen=(node,event,callback)=>{node.addEventListener(event,callback);listeners.push([node,event,callback]);};
     function publish() {
       const values=Object.fromEntries(spec.parameters.map(p=>{
@@ -85,7 +86,7 @@
         canvas.setAttribute('aria-label',expression.textContent+'. Координаты приведены в раскрываемой таблице.');
         if(!context||canvas.clientWidth<75) return;
         context.clearRect(0,0,canvas.width,canvas.height);
-        const plot=window.MathLab.createPlot(canvas,context);
+        plot=window.MathLab.createPlot(canvas,context,navigation?.view());
         let view={...(spec.view||{xmin:-10,xmax:10,ymin:-12,ymax:12})};
         if(spec.model==='quadratic'||spec.model==='root') {
           const h=spec.model==='root'?state.h:-state.b/(2*state.a),k=spec.model==='root'?state.k:evaluate(spec.model,state,h);
@@ -99,6 +100,7 @@
           curve([domain[0],Math.min(domain[1],-epsilon)]);curve([Math.max(domain[0],epsilon),domain[1]]);
         } else if(spec.model==='root') {curve([Math.max(domain[0],state.h),domain[1]]);plot.point(state.h,state.k,'#315d78',5);}
         else curve(domain);
+        navigation?.refresh();
       });
     }
     for(const p of spec.parameters) {
@@ -123,9 +125,11 @@
       if(disposed||controls.disabled) return;
       spec.parameters.forEach(p=>{state[p.key]=p.initial;inputs.get(p.key).value=String(p.initial);sliders.get(p.key).value=String(p.initial);});publish();draw();
     });
+    navigation=window.MathLab.mountViewport?.(canvas,{getPlot:()=>plot,redraw:draw,container:card,
+      canStart:()=>!disposed&&!controls.disabled});
     const observer=typeof ResizeObserver!=='undefined'?new ResizeObserver(draw):null;observer?.observe(canvas);
     publish();draw();
-    return ()=>{disposed=true;if(frame) cancelAnimationFrame(frame);observer?.disconnect();listeners.forEach(([node,event,fn])=>node.removeEventListener(event,fn));};
+    return ()=>{disposed=true;navigation?.destroy();if(frame) cancelAnimationFrame(frame);observer?.disconnect();listeners.forEach(([node,event,fn])=>node.removeEventListener(event,fn));};
   }
   window.ReplayCurveExercise={mount,evaluate,validParameter,initialValues,samples};
 })();

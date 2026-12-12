@@ -2,7 +2,7 @@
 
 const page = document.querySelector("#page");
 const alertBox = document.querySelector("#alert");
-const names = {home:"Темы", topics:"Темы", test:"Тест", progress:"Прогресс", sat:"SAT Math", lesson:"Урок", session:"Задачи",guide:"Как пользоваться"};
+const names = {home:"Темы", topics:"Темы", test:"Тест", progress:"Прогресс", sat:"SAT Math", lesson:"Урок", session:"Задачи",guide:"Как пользоваться",bjb:"БЖБ"};
 const modeNames = {practice:"Практика", test:"Тест", review:"Работа над ошибками"};
 const levelNames = {easy:"Лёгкий", medium:"Средний", hard:"Сложный", mixed:"Все уровни"};
 const links = {
@@ -11,6 +11,43 @@ const links = {
   bluebook:"https://satsuite.collegeboard.org/practice/practice-tests/bluebook",
   desmos:"https://www.desmos.com/testing/cb-sat/graphing"
 };
+// One registry drives both the hidden answer field and editor mounting.
+// Names are resolved when mounting, so an unavailable script still uses the
+// existing visible error state instead of silently showing a numeric field.
+const genericEditors = Object.freeze({
+  graph:'ReplayGraphExercise',data_plot:'ReplayDataPlot',function:'ReplayFunctionExercise',
+  trig_properties:'ReplayFunctionExercise',triangle_metrics:'ReplayFunctionExercise',
+  algebra:'ReplayFunctionExercise',induction:'ReplayFunctionExercise',text_model:'ReplayFunctionExercise',
+  curve:'ReplayCurveExercise',symmetry:'ReplaySymmetryExercise',observations:'ReplayObservationsExercise',
+  geometry_counterexample:'ReplayGeometryQuestion'
+});
+const specializedEditors = Object.freeze({
+  triangle_construction:'ReplayTriangleConstruction',calculator:'ReplayCalculatorExercise',
+  vector_geometry:'ReplayVectorGeometry',plane_region:'ReplayPlaneRegion',
+  triangle_similarity:'ReplayTriangleSimilarity',right_triangle:'ReplayRightTriangle',
+  unit_circle:'ReplayUnitCircle',regular_polygon:'ReplayRegularPolygon',trig_identity:'ReplayTrigIdentity',trig_derivation:'ReplayTrigIdentity',implicit_line:'ReplayFunctionExercise',
+  geometry_proof:'ReplayGeometryProof',triangle_solver:'ReplayTriangleSolver',
+  induction_extended:'ReplayInductionCertificate',incidence_construction:'ReplayIncidenceConstruction',
+  circle_region:'ReplayCircleRegion',triangle_centers:'ReplayTriangleCenters',
+  layoff_construction:'ReplayIncidenceConstruction',vector_proof:'ReplayVectorProof',polygon_draw:'ReplayPolygonDraw',
+  locus_certificate:'ReplayLocusCertificate',perpendicular_certificate:'ReplayPerpendicularCertificate',
+  perpendicular_construction:'ReplayIncidenceConstruction',figure_motion:'ReplayFunctionExercise',
+  circle_derivation:'ReplayCircleDerivation',proportional_certificate:'ReplayProportionalCertificate',
+  triangle_model:'ReplayFunctionExercise',center_concurrency:'ReplayCenterConcurrency',
+  area_dissection:'ReplayAreaDissection',compass_construction:'ReplayCompassConstruction',
+  circle_theorem:'ReplayCircleTheorem',regular_polygon_proof:'ReplayRegularPolygonProof',
+  polygon_angle_proof:'ReplayPolygonAngleProof',congruence_foundations:'ReplayCongruenceFoundations',vector_authored_proof:'ReplayVectorAuthoredProof',compass_division_program:'ReplayCompassDivisionProgram',pitot_converse_proof:'ReplayPitotConverseProof'
+});
+const editorNames = Object.freeze({...genericEditors,...specializedEditors});
+const hasEditor = kind => Object.prototype.hasOwnProperty.call(editorNames,kind)||Boolean(window.ReplayAnswerComposer?.supports({kind}));
+function editorFor(response) {
+  if(!response||!hasEditor(response.kind))return undefined;
+  if(window.ReplayAnswerComposer?.supports(response))return window.ReplayAnswerComposer;
+  if(Object.prototype.hasOwnProperty.call(specializedEditors,response.kind))return window[specializedEditors[response.kind]];
+  if(response.geometryDiagram||response.kind==='geometry_counterexample')return window.ReplayGeometryQuestion;
+  if(response.statisticsDiagram)return window.ReplayObservationsExercise;
+  return window[genericEditors[response.kind]];
+}
 const demos = {
   lines:{type:"lines",m1:2,b1:1,m2:-1,b2:4},
   systems:{type:"lines",m1:1,b1:2,m2:-2,b2:5},
@@ -56,7 +93,8 @@ function restoreDraft(s) {
   if(s.expired||s.feedback) { removeDraft(s); return ""; }
   try {
     const record=JSON.parse(sessionStorage.getItem(draftKey(s))||"null");
-    if(!record||typeof record.value!=="string"||record.value.length>500||Date.now()-record.updatedAt>7*86400000) {
+    if(!record||typeof record.value!=="string"||record.value.length>8192||
+        typeof record.updatedAt!=="number"||!Number.isFinite(record.updatedAt)||Date.now()-record.updatedAt>7*86400000) {
       removeDraft(s);
       return "";
     }
@@ -144,53 +182,13 @@ function countLabel(progress) {
   return fmt(progress.correct)+' из '+fmt(progress.answered)+' верно';
 }
 
-function renderTopics() {
-  setView(heading("Темы по математике") + resumeStrip() + learningPath() +
-    '<div class="filterbar"><div class="chips" aria-label="Класс">'+[[0,"Все классы"],[7,"7 класс"],[8,"8 класс"],[9,"9 класс"]]
-      .map(([n,label])=>'<button class="chip" type="button" data-grade="'+n+'" aria-pressed="'+(n===grade)+'">'+label+'</button>').join("")+
-    '</div><input type="search" class="field search" id="topic-search" aria-label="Поиск по темам" placeholder="Найти тему"></div>'+
-    '<div id="topic-list"></div><p id="topic-status" class="sr-only" role="status"></p>');
-  const input = page.querySelector("#topic-search");
-  bindLearningPath();
-  const list = page.querySelector("#topic-list");
-  const stats = new Map((model.progress?.topics||[]).map(t=>[t.id,t]));
-  function refresh() {
-    const words=input.value.trim().toLocaleLowerCase("ru");
-    const topics=model.topics.filter(t=>!t.satOnly&&(!grade||t.grade===grade)&&[t.title,t.description,t.section,t.sat].join(" ").toLocaleLowerCase("ru").includes(words));
-    list.innerHTML=[7,8,9].map(n=>{
-      const group=topics.filter(t=>t.grade===n);
-      if(!group.length) return "";
-      const sections=new Map();
-      for(const t of group) {
-        const key=t.section||"Школьная математика";
-        if(!sections.has(key)) sections.set(key,[]);
-        sections.get(key).push(t);
-      }
-      return '<section class="surface topic-section" aria-labelledby="grade-'+n+'"><h2 class="section-label" id="grade-'+n+'">'+n+' класс</h2>'+
-        [...sections].map(([section,topicList])=>'<div class="topic-subsection"><h3>'+esc(section)+'</h3><ul class="topic-rows">'+topicList.map(t=>{
-          const id=encodeURIComponent(t.id);
-          const prior=stats.get(t.id);
-          return '<li class="topic-row"><a class="topic-title" href="#lesson/'+id+'">'+esc(t.title)+'</a>'+
-            (prior?.answered||prior?.lessonCompleted?'<span class="topic-progress">'+
-              [prior.answered?countLabel(prior):"",prior.mastered?"Освоена":prior.lessonCompleted?"Урок завершён":""].filter(Boolean).join(" · ")+
-              (prior.nextStep?'<small>'+esc(prior.nextStep)+'</small>':'')+
-              '</span>':'')+
-            '<button class="btn secondary compact" type="button" data-practice="'+id+'" aria-label="Задачи: '+esc(t.title)+'">Задачи</button></li>';
-        }).join("")+'</ul></div>').join("")+'</section>';
-    }).join("") || '<p class="empty">Подходящих тем нет. Измени запрос или класс.</p>';
-    page.querySelector("#topic-status").textContent = "Найдено тем: "+topics.length;
-  }
-  input.addEventListener("input",refresh);
-  page.querySelectorAll("[data-grade]").forEach(button=>button.addEventListener("click",()=>{
-    grade = Number(button.dataset.grade);
-    page.querySelectorAll("[data-grade]").forEach(el=>el.setAttribute("aria-pressed",String(Number(el.dataset.grade)===grade)));
-    refresh();
-  }));
-  list.addEventListener("click",event=>{
-    const button=event.target.closest("button[data-practice]");
-    if(button) startPractice(decodeURIComponent(button.dataset.practice),button);
-  });
-  refresh();
+function renderTopics(path='') {
+  setView('<div id="course-browser"></div>'+resumeStrip()+'<details class="course-extras"><summary>Рекомендации для тебя</summary>'+learningPath()+'</details>');
+  const host=page.querySelector('#course-browser');
+  if(!window.ReplayCourseBrowser?.mount){host.textContent='Навигация не загрузилась. Обнови страницу.';return;}
+  const dispose=window.ReplayCourseBrowser.mount(host,{topics:model.topics,progress:model.progress?.topics||[],path,
+    onPractice:(id,button)=>startPractice(id,button),onUnitTest:id=>{location.hash='bjb/'+encodeURIComponent(id);}});
+  graphCleanup.push(dispose);bindLearningPath();
 }
 
 function mountGraph(selector, graph) {
@@ -215,22 +213,32 @@ function lesson(id, body) {
   const checks=body.checks||[];
   const practicePath=(t.satOnly?"sat/":"test/")+encodeURIComponent(id);
   const satApplications=(t.satApplications||[]).map(topicById).filter(Boolean);
-  setView(heading(t.title,"",'<a class="text-link" href="#topics">Темы</a><span aria-hidden="true"> / </span>'+t.grade+' класс')+
+  const lessonPage=(title,content,kind="")=>'<section data-lesson-page class="'+kind+'"><h2 data-lesson-page-title>'+esc(title)+'</h2>'+content+'</section>';
+  const theory=body.theory||[];
+  const theoryPages=[];
+  for(let index=0;index<Math.max(1,theory.length);index+=2) {
+    const lead=index===0?(body.intro?'<p class="lesson-intro">'+mathText(body.intro)+'</p>':'')+
+      '<div class="formula">'+mathText(body.formula)+'</div>':'';
+    const clauses='<ol class="steps" start="'+(index+1)+'">'+theory.slice(index,index+2).map(item=>'<li>'+mathText(item)+'</li>').join('')+'</ol>';
+    theoryPages.push(lessonPage(index===0?'Теория':'Теория · '+fmt(index/2+1),lead+clauses));
+  }
+  const coursePath=t.satOnly?'sat':'topics/'+t.grade+'/'+t.subject+'/'+t.unitId;
+  setView(heading(t.title,"",'<a class="text-link" href="#'+esc(coursePath)+'">'+(t.satOnly?'SAT Math':esc(t.unitTitle||'Темы'))+'</a><span aria-hidden="true"> / </span>'+t.grade+' класс')+
     '<div class="layout"><article class="surface panel lesson-sections">'+
-    (body.intro?'<p class="lesson-intro">'+mathText(body.intro)+'</p>':'')+
-    '<section><h2>Теория</h2><div class="formula">'+mathText(body.formula)+'</div>'+solution(body.theory)+'</section>'+
-    (demo?'<div id="lesson-graph"></div>':'')+
-    (research?'<div id="lesson-desmos"></div>':'')+
-    (hasDiagram?'<div class="surface" id="lesson-diagram"></div>':'')+
-    (examples.length?'<section><h2>Разобранные примеры</h2>'+examples.map(example=>
-      '<div class="lesson-example"><p class="result-prompt"><strong>'+mathText(example.prompt)+'</strong></p>'+solution(example.steps)+'</div>').join("")+'</section>':'')+
-    (mistakes.length?'<section><h2>Типичные ошибки</h2><ul class="steps">'+mistakes.map(item=>
-      '<li><strong>'+mathText(item.error)+'</strong><p>'+mathText(item.explanation)+'</p></li>').join("")+'</ul></section>':'')+
-    (checks.length?'<section><h2>Самопроверка</h2>'+checks.map((item,i)=>
-      '<div class="lesson-check"><p>'+fmt(i+1)+'. '+mathText(item.prompt)+'</p>'+
-      '<details><summary>Показать ответ</summary><p>'+mathText(item.answer)+'</p></details></div>').join("")+'</section>':'')+
-    '<section class="lesson-end"><button class="btn secondary" type="button" id="complete-lesson" '+(body.completed?'disabled':'')+'>'+
-    (body.completed?'Урок завершён':'Отметить урок завершённым')+'</button><p id="lesson-confirmation" class="muted" role="status"></p></section>'+
+    theoryPages.join('')+
+    (demo||research||hasDiagram?lessonPage('Исследование',
+      (demo?'<div id="lesson-graph"></div>':'')+
+      (research?'<div id="lesson-desmos"></div>':'')+
+      (hasDiagram?'<div class="surface" id="lesson-diagram"></div>':'')):'')+
+    examples.map((example,index)=>lessonPage('Разобранный пример · '+fmt(index+1),
+      '<div class="lesson-example"><p class="result-prompt"><strong>'+mathText(example.prompt)+'</strong></p>'+solution(example.steps)+'</div>')).join('')+
+    mistakes.map((item,index)=>lessonPage('Типичная ошибка · '+fmt(index+1),
+      '<div class="lesson-mistake"><p><strong>'+mathText(item.error)+'</strong></p><p>'+mathText(item.explanation)+'</p></div>')).join('')+
+    checks.map((item,index)=>lessonPage('Самопроверка · '+fmt(index+1),
+      '<div class="lesson-check"><p>'+mathText(item.prompt)+'</p>'+
+      '<details><summary>Показать ответ</summary><p>'+mathText(item.answer)+'</p></details></div>')).join('')+
+    lessonPage('Завершение урока','<button class="btn secondary" type="button" id="complete-lesson" '+(body.completed?'disabled':'')+'>'+
+      (body.completed?'Урок завершён':'Отметить урок завершённым')+'</button><p id="lesson-confirmation" class="muted" role="status"></p>','lesson-end')+
     '</article><aside class="surface panel stack"><h2>Задания</h2>'+
     '<button class="btn primary full" id="practice-start">Начать практику</button>'+
     routeLink(practicePath,"Тест по теме","secondary full")+
@@ -250,6 +258,10 @@ function lesson(id, body) {
     const dispose=window.ReplayGeometry.mount(page.querySelector("#lesson-diagram"),id);
     if(typeof dispose==="function") graphCleanup.push(dispose);
   }
+  if(window.ReplayLessonReader?.mount) {
+    const reader=window.ReplayLessonReader.mount(page.querySelector('.lesson-sections'),{lessonId:id});
+    graphCleanup.push(()=>reader.destroy());
+  }
   page.querySelector("#practice-start").addEventListener("click",e=>startPractice(id,e.currentTarget));
   page.querySelector("#complete-lesson").addEventListener("click",event=>{
     const button=event.currentTarget;
@@ -263,17 +275,22 @@ function lesson(id, body) {
   });
 }
 
-function construct(id,isSat) {
-  const available=model.topics.filter(t=>isSat?t.satReady:!t.satOnly);
+function construct(id,isSat,unitMode=false) {
+  const pool=model.topics.filter(t=>isSat?t.satReady:!t.satOnly);
+  const unitTopics=unitMode?pool.filter(t=>t.unitId===id&&t.level!=='workshop'):[];
+  if(unitMode&&!unitTopics.length)return missing();
+  const available=unitMode?unitTopics:pool;
   const selected=available.some(t=>t.id===id)?id:"";
-  const firstGrade=topicById(selected)?.grade||7;
-  const sections=[7,8,9].map(n=>'<details class="test-grade" data-test-grade="'+n+'"'+(n===firstGrade?' open':'')+
+  const selection=new Set(unitMode?unitTopics.map(t=>t.id):selected?[selected]:[]);
+  const firstGrade=unitTopics[0]?.grade||topicById(selected)?.grade||7;
+  const sectionGrades=[7,8,9].filter(n=>available.some(t=>t.grade===n));
+  const sections=sectionGrades.map(n=>'<details class="test-grade" data-test-grade="'+n+'"'+(n===firstGrade?' open':'')+
     '><summary>'+n+' класс <span class="muted grade-selection"></span></summary><fieldset class="topic-options"><legend class="sr-only">'+n+' класс</legend><div>'+
     available.filter(t=>t.grade===n).map(t=>'<label class="choice"><input name="topics" type="checkbox" value="'+esc(t.id)+'"'+
-      (selected===t.id?" checked":"")+'><span>'+esc(t.title)+'</span></label>').join("")+'</div></fieldset></details>').join("");
+      (selection.has(t.id)?" checked":"")+'><span>'+esc(t.title)+'</span></label>').join("")+'</div></fieldset></details>').join("");
   const topicPicker='<section class="surface panel" id="test-topics"><div class="section-head"><h2>Выбор тем</h2>'+
     '</div><div class="actions select-actions" aria-label="Быстрый выбор тем"><button type="button" class="btn plain compact" data-select="all">Все темы</button>'+
-    [7,8,9].map(n=>'<button type="button" class="btn plain compact" data-select="'+n+'" aria-label="Выбрать темы за '+n+' класс">'+n+' класс</button>').join("")+
+    (unitMode?'':sectionGrades.map(n=>'<button type="button" class="btn plain compact" data-select="'+n+'" aria-label="Выбрать темы за '+n+' класс">'+n+' класс</button>').join(""))+
     '<button type="button" class="btn plain compact" data-select="clear">Снять выбор</button></div>'+sections+'</section>';
   const settings='<aside class="surface panel stack" id="test-settings"><h2>Настройки</h2>'+
     '<label class="setting">Количество задач<select class="field" name="count"><option value="3">3</option><option value="5" selected>5</option><option value="10">10</option><option value="15">15</option><option value="25">25</option><option value="40">40</option></select></label>'+
@@ -288,7 +305,7 @@ function construct(id,isSat) {
     (isSat?'<div class="separated"><h3>Официальная практика</h3><ul class="link-list"><li>'+external(links.bank,"Банк заданий College Board")+
       '</li><li>'+external(links.bluebook,"Пробники Bluebook")+'</li><li>'+external(links.desmos,"Калькулятор SAT")+'</li></ul></div>':'')+
     '</aside>';
-  setView(heading(isSat?"SAT Math":"Тест",isSat?"Учебные задания на английском, разбор на русском.":"")+
+  setView(heading(unitMode?"БЖБ · "+unitTopics[0].unitTitle:isSat?"SAT Math":"Тест",unitMode?"Тренировка по темам выбранного раздела.":isSat?"Учебные задания на английском, разбор на русском.":"")+
     (isSat?'<details class="surface panel"><summary>Материал для подготовки к SAT</summary><ul class="link-list">'+available.filter(t=>t.satOnly).map(t=>
       '<li><a class="text-link" href="#lesson/'+encodeURIComponent(t.id)+'">'+esc(t.title)+'</a></li>').join('')+'</ul><p class="muted compact-copy">Авторская практика по четырём областям SAT Math. Это не полный пробник экзамена и не прогноз балла.</p></details>':'')+
     '<form id="test-form" class="layout">'+settings+topicPicker+'</form>');
@@ -457,7 +474,7 @@ function renderHints(hints) {
 
 function answerFields(q, lang) {
   const response=q.response||{};
-  if(["graph","data_plot","function","curve","symmetry","algebra","observations","induction","geometry_counterexample","text_model","triangle_construction","calculator","vector_geometry","plane_region","triangle_similarity","right_triangle"].includes(response.kind)) {
+  if(hasEditor(response.kind)) {
     return '<input type="hidden" name="answer" id="answer"><div id="graph-answer"></div>';
   }
   const options=response.kind==="choice"&&Array.isArray(response.options)?response.options:
@@ -489,8 +506,11 @@ function answerFields(q, lang) {
     const item=typeof part==="object"&&part!==null?part:{value:String.fromCharCode(97+index),label:part};
     return '<li><strong>'+esc(item.value||String.fromCharCode(97+index))+'.</strong> '+mathText(item.label||item.text||"")+'</li>';
   }).join("")+'</ol>':"";
+  const compact=lang!=="en"&&instruction.length>75;
+  const short={expression:'Запиши выражение.',radical:'Точный ответ, без округления.',circle_equation:'Запиши уравнение окружности.'}[response.kind]||'Введи точный ответ.';
+  const help=compact?'<details class="input-help__details"><summary>Правила ввода</summary><p>'+esc(instruction)+'</p></details>':'';
   return parts+'<div class="answer-entry"><label for="answer">Ответ</label><input name="answer" id="answer" class="field" maxlength="500" autocomplete="off" aria-describedby="answer-format answer-error" required>'+
-    '<small id="answer-format">'+esc(instruction)+'</small></div>';
+    '<small id="answer-format">'+esc(compact?short:instruction)+'</small>'+help+'</div>';
 }
 
 function answerError(text) {
@@ -507,6 +527,20 @@ function answerError(text) {
     const field=page.querySelector("#answer-form input[name=answer]:checked, #answer-form [data-graph-parameter]")||fields[0];
     field?.focus();
   }
+}
+
+function taskGivens(q) {
+  const rows=Array.isArray(q.givens)?q.givens.filter(row=>row&&typeof row.label==='string'&&typeof row.text==='string'&&row.label.length<=160&&row.text.length<=4096).slice(0,32):[];
+  return rows.length?'<dl class="task-givens">'+rows.map(row=>'<dt>'+esc(row.label)+'</dt><dd>'+mathText(row.text)+'</dd>').join('')+'</dl>':'';
+}
+
+function taskInputHelp(q) {
+  if(['graph','curve'].includes(q.response?.kind))return '';
+  const paragraphs=Array.isArray(q.inputHelp)?q.inputHelp.filter(value=>typeof value==='string'&&value.length<=4096).slice(0,32):[];
+  const full=typeof q.fullPrompt==='string'&&q.fullPrompt.length<=16384?q.fullPrompt:null;
+  if(!paragraphs.length&&!full)return '';
+  return '<details class="input-help__details task-input-help"><summary>'+(full?'Полное условие и правила':'Правила ввода')+'</summary>'+(full?'<p>'+mathText(full)+'</p>':paragraphs.map(text=>'<p>'+mathText(text)+'</p>').join(''))+
+    '<a class="text-link" href="#lesson/'+encodeURIComponent(q.topic)+'">Открыть урок</a></details>';
 }
 
 function renderQuestion(s, focus=false) {
@@ -527,10 +561,10 @@ function renderQuestion(s, focus=false) {
     '<article class="surface question"><header class="question-meta"><span>Задача <strong>'+fmt(s.index+1)+'</strong> из '+fmt(s.total)+
     (q.difficulty?' · '+esc(levelNames[q.difficulty]):'')+'</span>'+
     (timed?'<div class="time-label">Осталось <span class="timer" id="timer" aria-label="Оставшееся время" role="timer"></span></div>':'')+'</header>'+
-    '<div class="question-body stack"><p class="prompt" tabindex="-1"'+(s.lang==="en"?' lang="en"':'')+'>'+mathText(q.prompt)+'</p>'+
+    '<div class="question-body stack"><p class="prompt" tabindex="-1"'+(s.lang==="en"?' lang="en"':'')+'>'+mathText(q.prompt)+'</p>'+taskGivens(q)+
     (s.expired?'<p class="notice" role="status">Время этой задачи истекло. Ответ будет отмечен как пропущенный.</p>':'')+
     (!feedback?'<form id="answer-form" class="answer-form">'+fields+'<p id="answer-error" class="field-error" role="alert" hidden></p><div class="actions"><button type="submit" class="btn primary">Ответить</button>'+
-      '<button type="button" class="btn secondary" id="skip-question">Пропустить</button></div></form>':
+      '<button type="button" class="btn secondary" id="skip-question">Пропустить</button></div>'+taskInputHelp(q)+'</form>':
       '<div class="feedback '+(feedback.correct?"good":"bad")+'" tabindex="-1"><strong>'+
       (feedback.correct?"Верно":feedback.submitted===null?"Задача пропущена":"Неверный ответ")+
       '</strong><p>Правильный ответ: '+esc(feedback.answerDisplay??feedback.answer)+'</p>'+
@@ -558,17 +592,20 @@ function renderQuestion(s, focus=false) {
       else input.value=draft;
     }
   }
-  if(form&&["graph","data_plot","function","curve","symmetry","algebra","observations","induction","geometry_counterexample","text_model","triangle_construction","calculator","vector_geometry","plane_region","triangle_similarity","right_triangle"].includes(q.response?.kind)) {
+  if(form&&hasEditor(q.response?.kind)) {
     const editor=page.querySelector("#graph-answer");
-    const widget=q.response.kind==='right_triangle'?window.ReplayRightTriangle:q.response.kind==='triangle_similarity'?window.ReplayTriangleSimilarity:q.response.kind==='plane_region'?window.ReplayPlaneRegion:q.response.kind==='vector_geometry'?window.ReplayVectorGeometry:q.response.kind==='calculator'?window.ReplayCalculatorExercise:q.response.kind==='triangle_construction'?window.ReplayTriangleConstruction:q.response.geometryDiagram||q.response.kind==='geometry_counterexample'?window.ReplayGeometryQuestion:q.response.statisticsDiagram?window.ReplayObservationsExercise:
-      {graph:window.ReplayGraphExercise,data_plot:window.ReplayDataPlot,function:window.ReplayFunctionExercise,algebra:window.ReplayFunctionExercise,induction:window.ReplayFunctionExercise,text_model:window.ReplayFunctionExercise,curve:window.ReplayCurveExercise,symmetry:window.ReplaySymmetryExercise,observations:window.ReplayObservationsExercise}[q.response.kind];
+    const widget=editorFor(q.response);
     if(widget?.mount) {
-      const dispose=widget.mount(editor,q.response,page.querySelector("#answer"));
+      const dispose=widget.mount(editor,q.response,page.querySelector("#answer"),{lang:s.lang});
       if(typeof dispose==="function") graphCleanup.push(dispose);
     } else {
       editor.textContent="Редактор ответа не загрузился. Обнови страницу.";
       form.querySelector("button[type=submit]").disabled=true;
     }
+  }
+  if(form&&!hasEditor(q.response?.kind)&&window.ReplayAnswerComposer?.mountToolbar) {
+    const input=form.querySelector("#answer");
+    if(input)graphCleanup.push(window.ReplayAnswerComposer.mountToolbar(input,{kind:q.response?.kind||'number',variables:q.response?.variables,lang:s.lang}));
   }
   form?.addEventListener("input",()=>{
     answerError("");
@@ -695,13 +732,14 @@ function updateNav(active) {
 
 async function route(moveFocus=false) {
   const version=++routeVersion;
-  let [name,arg]=activePath().split("/");
+  let [name,...pathParts]=activePath().split("/");
+  let arg=pathParts.join("/");
   try { arg=arg===undefined?"":decodeURIComponent(arg); } catch {arg="";}
   stopTimer();
   message("");
   window.scrollTo(0,0);
   document.title=(names[name]||"Страница не найдена")+" / Replay Mathematics";
-  const active=name==="home"||name==="lesson"?"topics":name;
+  const active=name==="home"||name==="lesson"?"topics":name==="bjb"?"test":name;
   updateNav(active);
   const loading=setTimeout(()=>{
     if(version===routeVersion) {
@@ -723,7 +761,7 @@ async function route(moveFocus=false) {
       if(version!==routeVersion) return;
       model.progress=status;
     }
-    if(name==="home"||name==="topics") renderTopics();
+    if(name==="home"||name==="topics") renderTopics(arg);
     else if(name==="lesson") {
       if(!topicById(arg)) { missing(); return; }
       const body=await request("lessons/"+encodeURIComponent(arg));
@@ -731,9 +769,10 @@ async function route(moveFocus=false) {
       lesson(arg,body);
     }
     else if(name==="test"||name==="sat") construct(arg,name==="sat");
+    else if(name==="bjb") construct(arg,false,true);
     else if(name==="progress") progress();
     else if(name==="guide") {
-      setView(heading("Как пользоваться")+window.ReplayGuide.content());
+      setView(heading("Как пользоваться")+window.ReplayGuide.content(model.identity?.mode));
       page.querySelector("#guide-start").addEventListener("click",()=>window.ReplayGuide.start());
       page.querySelector("#reproduce-form").addEventListener("submit",event=>{
         event.preventDefault();
@@ -756,6 +795,12 @@ async function route(moveFocus=false) {
 
 async function init() {
   try {
+    model.identity=await request("identity");
+    const storageNotice=document.querySelector("#storage-notice");
+    if(storageNotice&&model.identity.mode==="browser"){
+      storageNotice.hidden=false;
+      storageNotice.textContent="Твоя история сохраняется для этого браузера. Подробнее — в разделе «Как пользоваться».";
+    }
     model={...model,...await request("catalog")};
     addEventListener("hashchange",()=>route(true));
     await route();

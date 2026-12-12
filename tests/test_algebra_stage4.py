@@ -1,4 +1,4 @@
-"""Independent symbolic oracles for all 1800 polynomial/rational exercises."""
+"""Independent symbolic oracles for all 2000 polynomial/rational exercises."""
 import ast
 import json
 import re
@@ -99,6 +99,8 @@ def original(task,family):
         bank.common_factor:('Разложи полностью ',' вынесением'),
         bank.grouping_factor:('слагаемые ',' и разложи'),
         bank.cube_expand:('Раскрой ',' по формуле'),
+        bank.square_expand:('Раскрой ',' по формуле'),
+        bank.conjugate_product_expand:('произведение ',' по формуле'),
         bank.cubes_factor:('Разложи ',' как сумму'),
         bank.nested_difference_squares:('Разложи ',' на многочленные'),
         bank.perfect_square_factor:('многочлен ','. Запиши'),
@@ -116,7 +118,7 @@ def original(task,family):
 
 
 class AlgebraStage4Tests(unittest.TestCase):
-    def test_all_1800_authored_tasks_are_unique_complete_and_grade_their_full_key(self):
+    def test_all_2000_authored_tasks_are_unique_complete_and_grade_their_full_key(self):
         seen=set();count=0
         for topic in bank.TOPICS:
             body=topic['lesson'];self.assertGreaterEqual(len(body['theory']),5);self.assertGreaterEqual(len(body['examples']),4)
@@ -131,7 +133,7 @@ class AlgebraStage4Tests(unittest.TestCase):
                         self.assertEqual(len(task['hints']),2);self.assertNotEqual(*task['hints']);self.assertGreaterEqual(len(task['solution']),3)
                         self.assertNotIn('answer',task['response'])
                         if task['response']['kind']=='expression':self.assertTrue(task['response']['polynomialOnly'])
-        self.assertEqual(count,1800)
+        self.assertEqual(count,2000)
 
     def test_each_polynomial_identity_is_verified_in_an_independent_multivariate_ring(self):
         for families in list(bank.FAMILIES.values())[:2]:

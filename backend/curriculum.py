@@ -1,10 +1,11 @@
+from .course_navigation import navigation_for, validate_topics
 """Stable curriculum registry over the original bank and grade modules."""
 
 from .content import TOPICS as LEGACY_TOPICS
 from .content import VARIANTS_PER_FAMILY, PARAMETER_VALUES, generate as legacy_generate
 from .content import linear_isolate, systems_sum, quadratic_tangent
 from . import grade7, grade8, grade9, curriculum_extensions, graph_curriculum, set_curriculum, sat_curriculum, complete_grade7, complete_grade8, complete_grade9, statistics_curriculum
-from . import circle_curriculum, function_curriculum, line_stage4, numeric_stage4, curve_curriculum, figure_stage4, radical_curriculum, algebra_stage4, polygon_symmetry, statistics_stage4, irrational_curriculum, proof_and_models, geometry_concepts_stage4, text_models_stage4, nonlinear_systems_stage4, triangle_constructions, calculator_stage4, geometric_probability_stage4, vector_geometry_stage4, plane_regions_stage4, triangle_similarity_stage4, right_triangle_stage4
+from . import circle_curriculum, function_curriculum, line_stage4, numeric_stage4, curve_curriculum, figure_stage4, radical_curriculum, algebra_stage4, polygon_symmetry, statistics_stage4, irrational_curriculum, proof_and_models, geometry_concepts_stage4, text_models_stage4, nonlinear_systems_stage4, triangle_constructions, calculator_stage4, geometric_probability_stage4, vector_geometry_stage4, plane_regions_stage4, triangle_similarity_stage4, right_triangle_stage4, unit_circle_stage4, trig_properties_stage4, regular_polygon_stage4, trig_identities_curriculum, triangle_circle_stage4, geometry_logic_stage4, triangle_solver_stage4, geometry_congruence_proofs, induction_extended_curriculum, incidence_stage4, circle_regions_stage4, triangle_centers_stage4, layoff_stage4, vector_proof_curriculum, polygon_draw_stage4, geometry_triangle_properties, geometry_quadrilateral_proofs, locus_certificates, geometry_parallel_proofs, perpendicular_stage4, figure_motion_stage4, circle_derivation_stage4, proportional_certificates, geometry_metric_curriculum, triangle_model_stage4, center_concurrency_stage4, geometry_similarity_foundations, area_dissection_stage4, right_triangle_properties, compass_curriculum, compass_applications, compass_polygons, geometry_order_proofs, circle_theorems_stage4, regular_polygon_proof_stage4, polygon_angle_stage4, triangle_congruence_foundations_stage4, vector_authored_stage4, compass_division_program, pitot_converse_stage4
 
 LEVELS = ("easy", "medium", "hard")
 LEGACY_LEVELS = {
@@ -24,7 +25,7 @@ EXTRA_FAMILIES = {"linear": linear_isolate, "systems": systems_sum, "quadratics"
 EXTRA_FIRST_SEED = 1000
 EXTRA_PARAMETER_VALUES = 1000
 EXTRA_LAST_SEED = EXTRA_FIRST_SEED + EXTRA_PARAMETER_VALUES ** 2 - 1
-GRADE_MODULES = (grade7, grade8, grade9, curriculum_extensions, graph_curriculum, set_curriculum, complete_grade7, complete_grade8, complete_grade9, statistics_curriculum, circle_curriculum, function_curriculum, line_stage4, numeric_stage4, curve_curriculum, figure_stage4, radical_curriculum, algebra_stage4, polygon_symmetry, statistics_stage4, irrational_curriculum, proof_and_models, geometry_concepts_stage4, text_models_stage4, nonlinear_systems_stage4, triangle_constructions, calculator_stage4, geometric_probability_stage4, vector_geometry_stage4, plane_regions_stage4, triangle_similarity_stage4, right_triangle_stage4, sat_curriculum)
+GRADE_MODULES = (grade7, grade8, grade9, curriculum_extensions, graph_curriculum, set_curriculum, complete_grade7, complete_grade8, complete_grade9, statistics_curriculum, circle_curriculum, function_curriculum, line_stage4, numeric_stage4, curve_curriculum, figure_stage4, radical_curriculum, algebra_stage4, polygon_symmetry, statistics_stage4, irrational_curriculum, proof_and_models, geometry_concepts_stage4, text_models_stage4, nonlinear_systems_stage4, triangle_constructions, calculator_stage4, geometric_probability_stage4, vector_geometry_stage4, plane_regions_stage4, triangle_similarity_stage4, right_triangle_stage4, unit_circle_stage4, trig_properties_stage4, regular_polygon_stage4, trig_identities_curriculum, triangle_circle_stage4, geometry_logic_stage4, triangle_solver_stage4, geometry_congruence_proofs, induction_extended_curriculum, incidence_stage4, circle_regions_stage4, triangle_centers_stage4, layoff_stage4, vector_proof_curriculum, polygon_draw_stage4, geometry_triangle_properties, geometry_quadrilateral_proofs, locus_certificates, geometry_parallel_proofs, perpendicular_stage4, figure_motion_stage4, circle_derivation_stage4, proportional_certificates, geometry_metric_curriculum, triangle_model_stage4, center_concurrency_stage4, geometry_similarity_foundations, area_dissection_stage4, right_triangle_properties, compass_curriculum, compass_applications, compass_polygons, geometry_order_proofs, circle_theorems_stage4, regular_polygon_proof_stage4, polygon_angle_stage4, triangle_congruence_foundations_stage4, vector_authored_stage4, compass_division_program, pitot_converse_stage4, sat_curriculum)
 FAMILY_LEVELS = {key: levels for module in GRADE_MODULES for key, levels in getattr(module,"LEVELS_BY_TOPIC",{}).items()}
 FAMILIES = {key: families for module in GRADE_MODULES for key, families in module.FAMILIES.items()}
 LEGACY_LESSONS = {key: extra for module in GRADE_MODULES for key, extra in module.LEGACY_LESSONS.items()}
@@ -51,6 +52,10 @@ for entry in TOPICS:
     if applications:
         entry["satApplications"] = list(dict.fromkeys(applications))
 
+
+validate_topics(TOPICS)
+for entry in TOPICS:
+    entry.update(navigation_for(entry))
 
 def difficulty(topic_id, variant):
     if variant >= EXTRA_FIRST_SEED and topic_id in EXTRA_FAMILIES:
