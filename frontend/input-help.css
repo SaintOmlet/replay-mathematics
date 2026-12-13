@@ -6,4 +6,8 @@
 .task-givens { display:grid; grid-template-columns:minmax(90px,auto) minmax(0,1fr); gap:6px 14px; margin:0; font-size:15px; }
 .task-givens dt { font-weight:600; }
 .task-givens dd { margin:0; min-width:0; overflow-wrap:anywhere; }
+.task-system { display:flex; gap:10px; align-items:center; min-width:0; font-size:clamp(18px,2vw,24px); }
+.task-system > div { min-width:0; overflow-wrap:anywhere; }
+.task-system p { margin:3px 0; }
+.task-system__brace { font-size:3em; line-height:1; font-weight:300; }
 @media(max-width:480px) { .task-givens { grid-template-columns:minmax(0,1fr); gap:2px; } .task-givens dd { margin-bottom:8px; } }

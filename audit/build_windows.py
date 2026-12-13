@@ -17,7 +17,7 @@ ROOT_FILES = frozenset({"Start.bat", "README.md", "IMPLEMENTATION_STATUS.md",
 SUFFIXES = {"backend": {".py"}, "frontend": {".js", ".css", ".html", ".svg"},
             "tests": {".py", ".js"}, "audit": {".py", ".md"}}
 AUDIT_JSON = frozenset({"course-coverage.json", "REMAINING_ALGEBRA.json",
-                        "REMAINING_GEOMETRY.json", "goal-action-review-20261212.json"})
+                        "REMAINING_GEOMETRY.json", "goal-action-review-20261212.json", "task-wording-review-20261213.json"})
 REQUIRED = ROOT_FILES | frozenset({"backend/server.py", "backend/storage.py",
                                   "backend/curriculum.py", "frontend/index.html",
                                   "frontend/app.js", "frontend/styles.css"})

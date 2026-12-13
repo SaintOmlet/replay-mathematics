@@ -14,7 +14,7 @@ from backend.task_presentation import present
 class CompactTaskFlows(unittest.TestCase):
     def test_public_short_graph_and_formal_conditions_grade_original_seed(self):
         topic,index=next((topic,index) for topic,families in FAMILIES.items() for index,f in enumerate(families) if f.__name__=='recover_line')
-        cases=[(topic,index*100+5),('g9-exact-trig-identities',1912),('g8-authored-area-dissections',556)]
+        cases=[(topic,index*100+5),('g9-exact-trig-identities',1912),('g8-authored-area-dissections',556),('g9-complete-nonlinear-systems',226),('g8-universal-triangle-center-concurrency',56),('g9-symbolic-vector-certificates',656)]
         with tempfile.TemporaryDirectory() as directory:
             store=StudyStore(directory)
             with AppServer(('127.0.0.1',0),store) as server:
@@ -32,6 +32,7 @@ class CompactTaskFlows(unittest.TestCase):
                         question=session['question'];view=present(original)
                         self.assertEqual(question['prompt'],view['prompt']);self.assertEqual(question.get('inputHelp'),view.get('inputHelp'))
                         self.assertEqual(question.get('givens'),view.get('givens'))
+                        self.assertEqual(question.get('system'),view.get('system'))
                         self.assertEqual(question.get('fullPrompt'),view.get('fullPrompt'))
                         self.assertEqual(question['response'],original['response']);self.assertEqual(question['seed'],seed)
                         self.assertNotIn('answer',question);self.assertNotIn('solution',question)

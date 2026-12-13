@@ -284,7 +284,7 @@ def _extract_sentences(prompt):
     return {'prompt':shortened,'inputHelp':help_text}
 
 
-def present(question,*,lang='ru'):
+def _present(question,*,lang='ru'):
     """Return only display fields; caller may merge them into a public copy.
 
     ``inputHelp`` is optional and is a list of plain-text sentences. ``givens``
@@ -298,13 +298,32 @@ def present(question,*,lang='ru'):
     if not isinstance(prompt,str):return {'prompt':''}
     unchanged={'prompt':prompt}
     if lang!='ru' or question.get('lang')=='en' or question.get('satOnly'):return unchanged
-    response=question.get('response')
+    response=question.get('response') or {}
     if not isinstance(response,dict):return unchanged
     family=question.get('family')
-    if family in WORD_FAMILIES or response.get('kind') in ('text_model','triangle_model','triangle_solver'):return unchanged
+    from .compact_formal_tasks import present as compact_formal
+    formal=compact_formal(question)
+    if formal:return formal
+    if family in WORD_FAMILIES or response.get('kind') in ('text_model','triangle_model'):return unchanged
     compact=_trig_derivation(prompt,response,family) or _area_dissection(prompt,response,family) or _implicit_line(prompt,response,family)
+    if compact:return compact
+    from .compact_system_tasks import present as compact_system
+    compact=compact_system(question)
     if compact:return compact
     graph=_graph(prompt,response,family)
     if graph:return graph
+    from .compact_algebra_tasks import present as compact_algebra
+    from .compact_algebra9_tasks import present as compact_algebra9
+    from .compact_geometry_tasks import present as compact_geometry
+    for compact_view in (compact_algebra,compact_algebra9,compact_geometry):
+        result=compact_view(question)
+        if result:return result
     if family not in _KNOWN_FAMILIES.get(response.get('kind'),()):return unchanged
     return _extract_sentences(prompt) or unchanged
+
+
+def present(question,*,lang='ru'):
+    view=_present(question,lang=lang)
+    if lang!='ru' or not isinstance(question,dict) or question.get('lang')=='en' or question.get('satOnly'):return view
+    from .compact_input_wording import finish
+    return finish(question,view)

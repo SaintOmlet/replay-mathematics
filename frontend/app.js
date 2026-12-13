@@ -509,7 +509,8 @@ function answerFields(q, lang) {
   const compact=lang!=="en"&&instruction.length>75;
   const short={expression:'Запиши выражение.',radical:'Точный ответ, без округления.',circle_equation:'Запиши уравнение окружности.'}[response.kind]||'Введи точный ответ.';
   const help=compact?'<details class="input-help__details"><summary>Правила ввода</summary><p>'+esc(instruction)+'</p></details>':'';
-  return parts+'<div class="answer-entry"><label for="answer">Ответ</label><input name="answer" id="answer" class="field" maxlength="500" autocomplete="off" aria-describedby="answer-format answer-error" required>'+
+  const answerLabel=typeof q.answerPrefix==='string'&&q.answerPrefix.length<=16?q.answerPrefix:'Ответ';
+  return parts+'<div class="answer-entry"><label for="answer">'+esc(answerLabel)+'</label><input name="answer" id="answer" class="field" maxlength="500" autocomplete="off" aria-describedby="answer-format answer-error" required>'+
     '<small id="answer-format">'+esc(compact?short:instruction)+'</small>'+help+'</div>';
 }
 
@@ -530,8 +531,10 @@ function answerError(text) {
 }
 
 function taskGivens(q) {
+  const equations=Array.isArray(q.system)?q.system.filter(value=>typeof value==='string'&&value.length<=4096).slice(0,4):[];
+  const system=equations.length?'<div class="task-system" role="group" aria-label="Система уравнений"><span class="task-system__brace" aria-hidden="true">{</span><div>'+equations.map(value=>'<p>'+mathText(value)+'</p>').join('')+'</div></div>':'';
   const rows=Array.isArray(q.givens)?q.givens.filter(row=>row&&typeof row.label==='string'&&typeof row.text==='string'&&row.label.length<=160&&row.text.length<=4096).slice(0,32):[];
-  return rows.length?'<dl class="task-givens">'+rows.map(row=>'<dt>'+esc(row.label)+'</dt><dd>'+mathText(row.text)+'</dd>').join('')+'</dl>':'';
+  return system+(rows.length?'<dl class="task-givens">'+rows.map(row=>'<dt>'+esc(row.label)+'</dt><dd>'+mathText(row.text)+'</dd>').join('')+'</dl>':'');
 }
 
 function taskInputHelp(q) {

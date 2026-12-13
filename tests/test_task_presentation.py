@@ -81,8 +81,9 @@ class TaskPresentation(unittest.TestCase):
         self.assertEqual(checked,600);self.assertEqual(seen,{'chord','addition','double','half','quotient','reduction'})
         q=generated(circles.rational_arc(2,4),circles.rational_arc);view=present(q)
         self.assertIn('В каждом равенстве вводится только левая часть, справа уже0.',view['inputHelp'])
-        for part in q['prompt'].split('В каждом равенстве вводится только левая часть, справа уже0.'):
-            if part.strip():self.assertIn(part.strip(),view['prompt'])
+        visible=view['prompt']+' '+' '.join(row['text'] for row in view.get('givens',[]))
+        for fact in ('R=3r','r>0','5n','5m','n — произвольное положительное целое','от0 доn','2πR','πR²'):
+            self.assertIn(fact,visible)
 
     def test_area_constraints_and_orthogonal_motion_are_not_hidden(self):
         checked=0
@@ -162,12 +163,12 @@ class TaskPresentation(unittest.TestCase):
                 json.dumps(view,ensure_ascii=False)
                 if view['prompt']==q['prompt']:
                     self.assertNotIn('inputHelp',view);continue
-                changed.add((topic['id'],family.__name__));kinds.add(q['response']['kind'])
+                changed.add((topic['id'],family.__name__));kinds.add((q.get('response') or {}).get('kind','number'))
                 if family.__name__ in ('recover_line','recover_parabola'):continue
                 if 'fullPrompt' in view:
                     self.assertEqual(view['fullPrompt'],q['prompt'])
-                    self.assertTrue(view['givens'])
-                    self.assertTrue(all(set(row)=={'label','text'} and isinstance(row['label'],str) and isinstance(row['text'],str) for row in view['givens']))
+                    self.assertTrue(all(set(row)=={'label','text'} and isinstance(row['label'],str) and isinstance(row['text'],str) for row in view.get('givens',[])))
+                    if 'system' in view:self.assertTrue(all(isinstance(part,str) and part for part in view['system']))
                     continue
                 remaining=q['prompt']
                 for moved in view['inputHelp']:
