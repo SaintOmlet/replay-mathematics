@@ -25254,22 +25254,22 @@
             {
               "seed": 0,
               "presentation_changed": true,
-              "headline_chars": 43,
-              "visible_chars": 123,
+              "headline_chars": 31,
+              "visible_chars": 111,
               "closed_full_prompt": true
             },
             {
               "seed": 56,
               "presentation_changed": true,
-              "headline_chars": 42,
-              "visible_chars": 122,
+              "headline_chars": 32,
+              "visible_chars": 112,
               "closed_full_prompt": true
             },
             {
               "seed": 99,
               "presentation_changed": true,
-              "headline_chars": 42,
-              "visible_chars": 122,
+              "headline_chars": 32,
+              "visible_chars": 112,
               "closed_full_prompt": true
             }
           ]
@@ -25282,22 +25282,22 @@
             {
               "seed": 100,
               "presentation_changed": true,
-              "headline_chars": 47,
-              "visible_chars": 127,
+              "headline_chars": 35,
+              "visible_chars": 115,
               "closed_full_prompt": true
             },
             {
               "seed": 156,
               "presentation_changed": true,
-              "headline_chars": 45,
-              "visible_chars": 125,
+              "headline_chars": 35,
+              "visible_chars": 115,
               "closed_full_prompt": true
             },
             {
               "seed": 199,
               "presentation_changed": true,
-              "headline_chars": 45,
-              "visible_chars": 125,
+              "headline_chars": 35,
+              "visible_chars": 115,
               "closed_full_prompt": true
             }
           ]

@@ -94,7 +94,18 @@ class CompactAlgebra9(unittest.TestCase):
         for family in R.FAMILIES[R.TOPIC_ID]:
             for i,j in ((0,0),(5,6),(9,9)):
                 q=fixture(family,i,j);out=present(q);self.assertIsNotNone(out)
-                self.assertEqual(out['prompt'],q['prompt'].split(' Самостоятельно задай ВСЕ границы',1)[0])
+                original=q['prompt'].split(' Самостоятельно задай ВСЕ границы',1)[0]
+                if family.__name__ in ('single_parabola','single_circle'):
+                    from tests.test_compact_system_tasks import evaluate
+                    import re
+                    old=original[len('Изобрази всю область '):].rstrip('.')
+                    new=out['prompt'][len('Изобрази область '):].rstrip('.')
+                    old_parts=re.split(r'\s*([<>≤≥]=?)\s*',old)
+                    new_parts=re.split(r'\s*([<>≤≥]=?)\s*',new)
+                    self.assertEqual(old_parts[1],new_parts[1])
+                    for x,y in ((-7.1,2.3),(.17,.43),(4.3,-2.7)):
+                        for a,b in zip(old_parts[::2],new_parts[::2]):self.assertAlmostEqual(evaluate(a,x,y),evaluate(b,x,y),places=8)
+                else:self.assertEqual(out['prompt'],original)
                 self.assertIn('всю точную проекцию',out['givens'][0]['text'])
                 self.assertIn('не ограничивает',out['givens'][0]['text'])
 

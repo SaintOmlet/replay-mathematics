@@ -12,7 +12,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_DESTINATION = Path("dist/Replay-Windows-stage5-20261209.zip")
 MANIFEST = "RELEASE_MANIFEST.json"
-ROOT_FILES = frozenset({"Start.bat", "README.md", "IMPLEMENTATION_STATUS.md",
+ROOT_FILES = frozenset({"Start.bat", "Start-Pilot.bat", "README.md", "IMPLEMENTATION_STATUS.md",
                         "CONTINUATION_PLAN.md", ".gitignore", "render.yaml", "requirements-hosting.txt"})
 SUFFIXES = {"backend": {".py"}, "frontend": {".js", ".css", ".html", ".svg"},
             "tests": {".py", ".js"}, "audit": {".py", ".md"}}

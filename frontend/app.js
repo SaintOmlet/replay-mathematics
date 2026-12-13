@@ -2,7 +2,7 @@
 
 const page = document.querySelector("#page");
 const alertBox = document.querySelector("#alert");
-const names = {home:"Темы", topics:"Темы", test:"Тест", progress:"Прогресс", sat:"SAT Math", lesson:"Урок", session:"Задачи",guide:"Как пользоваться",bjb:"БЖБ"};
+const names = {home:"Темы", topics:"Темы", test:"Тест", progress:"Прогресс", sat:"SAT Math", lesson:"Урок", session:"Задачи",guide:"Справка",bjb:"Тест по разделу",login:"Вход",register:"Регистрация",recover:"Восстановление доступа",account:"Аккаунт"};
 const modeNames = {practice:"Практика", test:"Тест", review:"Работа над ошибками"};
 const levelNames = {easy:"Лёгкий", medium:"Средний", hard:"Сложный", mixed:"Все уровни"};
 const links = {
@@ -133,7 +133,7 @@ async function action(work, source, onError) {
 
 function setView(html) {
   graphCleanup.splice(0).forEach(dispose => dispose());
-  page.innerHTML = html;
+  page.innerHTML = '<div class="page-transition">'+html+'</div>';
   page.setAttribute("aria-busy","false");
 }
 
@@ -163,7 +163,7 @@ function resumeStrip() {
     (active.expired?'<small class="negative">Время текущей задачи истекло</small>':
       active.secondsPerQuestion?'<small class="muted">Таймер продолжает идти</small>':'')+
     '</div>'+routeLink('session/'+encodeURIComponent(active.id),'Продолжить','secondary')+'</div>');
-  return rows.length?'<section class="surface resume-list" aria-label="Незавершённые сессии"><h2>Продолжить обучение</h2>'+rows[0]+
+  return rows.length?'<section class="surface resume-list" aria-label="Продолжить занятие">'+rows[0]+
     (rows.length>1?'<details class="resume-more"><summary>Остальные незавершённые занятия · '+fmt(rows.length-1)+'</summary>'+rows.slice(1).join("")+'</details>':'')+'</section>':'';
 }
 
@@ -183,7 +183,7 @@ function countLabel(progress) {
 }
 
 function renderTopics(path='') {
-  setView('<div id="course-browser"></div>'+resumeStrip()+'<details class="course-extras"><summary>Рекомендации для тебя</summary>'+learningPath()+'</details>');
+  setView('<div id="course-browser"></div>'+resumeStrip());
   const host=page.querySelector('#course-browser');
   if(!window.ReplayCourseBrowser?.mount){host.textContent='Навигация не загрузилась. Обнови страницу.';return;}
   const dispose=window.ReplayCourseBrowser.mount(host,{topics:model.topics,progress:model.progress?.topics||[],path,
@@ -289,9 +289,9 @@ function construct(id,isSat,unitMode=false) {
     available.filter(t=>t.grade===n).map(t=>'<label class="choice"><input name="topics" type="checkbox" value="'+esc(t.id)+'"'+
       (selection.has(t.id)?" checked":"")+'><span>'+esc(t.title)+'</span></label>').join("")+'</div></fieldset></details>').join("");
   const topicPicker='<section class="surface panel" id="test-topics"><div class="section-head"><h2>Выбор тем</h2>'+
-    '</div><div class="actions select-actions" aria-label="Быстрый выбор тем"><button type="button" class="btn plain compact" data-select="all">Все темы</button>'+
-    (unitMode?'':sectionGrades.map(n=>'<button type="button" class="btn plain compact" data-select="'+n+'" aria-label="Выбрать темы за '+n+' класс">'+n+' класс</button>').join(""))+
-    '<button type="button" class="btn plain compact" data-select="clear">Снять выбор</button></div>'+sections+'</section>';
+    '</div><div class="actions select-actions" aria-label="Быстрый выбор тем"><button type="button" class="btn selection-button compact" data-select="all">Все темы</button>'+
+    (unitMode?'':sectionGrades.map(n=>'<button type="button" class="btn selection-button compact" data-select="'+n+'" aria-label="Выбрать темы за '+n+' класс">'+n+' класс</button>').join(""))+
+    '<button type="button" class="btn selection-button compact" data-select="clear">Снять выбор</button></div>'+sections+'</section>';
   const settings='<aside class="surface panel stack" id="test-settings"><h2>Настройки</h2>'+
     '<label class="setting">Количество задач<select class="field" name="count"><option value="3">3</option><option value="5" selected>5</option><option value="10">10</option><option value="15">15</option><option value="25">25</option><option value="40">40</option></select></label>'+
     '<label class="setting">Сложность<select class="field" name="difficulty">'+["mixed","easy","medium","hard"].map(value=>
@@ -305,7 +305,7 @@ function construct(id,isSat,unitMode=false) {
     (isSat?'<div class="separated"><h3>Официальная практика</h3><ul class="link-list"><li>'+external(links.bank,"Банк заданий College Board")+
       '</li><li>'+external(links.bluebook,"Пробники Bluebook")+'</li><li>'+external(links.desmos,"Калькулятор SAT")+'</li></ul></div>':'')+
     '</aside>';
-  setView(heading(unitMode?"БЖБ · "+unitTopics[0].unitTitle:isSat?"SAT Math":"Тест",unitMode?"Тренировка по темам выбранного раздела.":isSat?"Учебные задания на английском, разбор на русском.":"")+
+  setView(heading(unitMode?"Тест · "+unitTopics[0].unitTitle:isSat?"SAT Math":"Тест",isSat?"Задания на английском.":"")+
     (isSat?'<details class="surface panel"><summary>Материал для подготовки к SAT</summary><ul class="link-list">'+available.filter(t=>t.satOnly).map(t=>
       '<li><a class="text-link" href="#lesson/'+encodeURIComponent(t.id)+'">'+esc(t.title)+'</a></li>').join('')+'</ul><p class="muted compact-copy">Авторская практика по четырём областям SAT Math. Это не полный пробник экзамена и не прогноз балла.</p></details>':'')+
     '<form id="test-form" class="layout">'+settings+topicPicker+'</form>');
@@ -313,6 +313,13 @@ function construct(id,isSat,unitMode=false) {
   function updateSelected() {
     const selectedCount=form.querySelectorAll("input[name=topics]:checked").length;
     form.querySelector("#selected-count").textContent="Выбрано тем: "+selectedCount;
+    form.querySelectorAll('[data-select]').forEach(button=>{
+      const key=button.dataset.select;
+      const matching=available.filter(topic=>key==='all'||String(topic.grade)===key);
+      const checked=new Set([...form.querySelectorAll('input[name=topics]:checked')].map(input=>input.value));
+      const pressed=key==='clear'?checked.size===0:matching.length>0&&matching.every(topic=>checked.has(topic.id));
+      button.setAttribute('aria-pressed',String(pressed));
+    });
     form.querySelectorAll("[data-test-grade]").forEach(group=>{
       const count=group.querySelectorAll("input[name=topics]:checked").length;
       group.querySelector(".grade-selection").textContent=count?"· выбрано "+count:"";
@@ -378,49 +385,37 @@ function table(labels, rows) {
     '</tbody></table>';
 }
 
-function progress() {
-  const p=model.progress;
-  const stats=(p.topics||[]).filter(t=>t.answered>0||t.lessonCompleted);
-  const attempted=stats.filter(t=>t.independentAttempted>=3);
-  const strong=attempted.filter(t=>t.independentCorrect/t.independentAttempted>=.8).sort((a,b)=>b.independentCorrect-a.independentCorrect).slice(0,4);
-  const weak=attempted.filter(t=>t.independentCorrect/t.independentAttempted<.6).sort((a,b)=>b.mistakes-a.mistakes).slice(0,4);
-  const labels=rows=>rows.map(t=>'<a class="text-link" href="#lesson/'+encodeURIComponent(t.id)+'">'+esc(topicById(t.id)?.title||t.id)+'</a>').join(", ");
-  setView(heading("Прогресс")+resumeStrip()+learningPath()+
-    '<section class="surface panel stack progress-summary" id="progress-summary"><h2>Освоение и точность</h2>'+
-    '<dl class="progress-totals"><div><dt>Освоено тем</dt><dd>'+fmt(p.mastered)+' из '+fmt(model.topics.length)+' · '+pct(p.mastered,model.topics.length)+'</dd></div>'+
-    '<div><dt>Завершено уроков</dt><dd>'+fmt(p.lessonsCompleted)+'</dd></div><div><dt>Точность ответов</dt><dd>'+pct(p.correct,p.answered)+
-    (p.answered?' <span class="muted">('+countLabel(p)+')</span>':'')+'</dd></div></dl>'+
-    '<details class="progress-rule"><summary>Когда тема считается освоенной</summary><p>После завершения урока нужны минимум шесть разных задач с самостоятельными ответами и точность от 80%, минимум три типа задач (или все, если их меньше трёх). Среди верных — две средние и одна сложная, если такие уровни есть в теме. Ответы с подсказками, наставником и повторы знакомых задач сохраняются отдельно. По старым попыткам самостоятельность неизвестна.</p></details>'+
-    (p.mistakeCount?'<div class="actions"><button id="review-exact" class="btn primary">Повторить ошибочные задачи · '+fmt(p.mistakeCount)+'</button>'+
-    '<button id="review-start" class="btn secondary">Новые задачи по ошибкам</button></div>':'')+'</section>'+
-    '<div class="layout equal progress-block"><section class="surface panel stack"><h2>По классам</h2>'+
-    table(["Класс","Уроки","Освоено","Точность"],p.grades.map(row=>[row.grade+" класс",
-      fmt(row.lessons)+" / "+fmt(row.topics),fmt(row.mastered)+" / "+fmt(row.topics),pct(row.correct,row.answered)]))+'</section>'+
-    '<section class="surface panel stack"><h2>По сложности</h2>'+
-    table(["Уровень","Верно / всего","Точность"],p.levels.map(row=>[esc(levelNames[row.level]),
-      fmt(row.correct)+" / "+fmt(row.answered),pct(row.correct,row.answered)]))+'</section></div>'+
-    '<div class="layout equal progress-block"><section class="surface panel stack"><h2>Темы с активностью</h2>'+
-    (stats.length?table(["Тема","Верно / всего","Урок"],stats.map(t=>[labels([t])+
-      (t.nextStep?'<p class="muted compact-copy">'+esc(t.nextStep)+'</p>':'')+
-      '<p class="attempt-types">'+fmt(t.independent||0)+' самостоятельно · '+fmt(t.assisted||0)+' с помощью или повторно'+
-      (t.unknown?' · '+fmt(t.unknown)+' без учёта помощи':'')+'</p>',fmt(t.correct)+" / "+fmt(t.answered),
-      t.mastered?"Освоена":t.lessonCompleted?"Завершён":"—"])):'<p class="empty">Ответов пока нет.</p>'+routeLink("topics","Выбрать тему"))+
-    (strong.length?'<p><strong>Сильные:</strong> '+labels(strong)+'</p>':'')+
-    (weak.length?'<p><strong>Требуют практики:</strong> '+labels(weak)+'</p>':'')+
-    (!strong.length&&!weak.length&&stats.length?'<p class="muted compact-copy">Для оценки сильных и слабых тем нужны самостоятельные ответы минимум на три разных варианта по теме.</p>':'')+
-    '</section><section class="surface panel stack"><h2>Завершённые сессии</h2>'+
-    (p.recent.length?'<ul class="history-list">'+p.recent.map(r=>'<li><div><a class="text-link" href="#session/'+encodeURIComponent(r.id)+'">'+esc(modeNames[r.mode])+
-      (r.lang==="en"?' · SAT Math':'')+'</a><small class="history-mode">'+esc((r.topics||[]).map(id=>topicById(id)?.title||id).join(', '))+'</small><span class="muted">'+esc(timestamp(r.finishedAt))+' · '+durationLabel(r.elapsedSeconds)+'</span></div><span>'+fmt(r.correct)+' / '+fmt(r.total)+'</span></li>').join("")+
-      '</ul>':'<p class="empty">Завершённых сессий пока нет.</p>')+'</section></div>'+
-    (p.testTrend.length?'<section class="surface panel stack progress-block"><h2>История последних тестов</h2>'+
-      '<p class="muted compact-copy">Состав и сложность тестов могут отличаться. Проценты между разными наборами напрямую не сравниваются.</p>'+
-      table(["Дата и режим","Результат","Время"],p.testTrend.map(r=>['<a class="text-link" href="#session/'+encodeURIComponent(r.id)+'">'+
-        esc(timestamp(r.finishedAt))+'</a><small class="history-mode">'+(r.lang==="en"?'SAT Math':'Школьная математика')+
-        (r.difficulty?' · '+esc(levelNames[r.difficulty]||r.difficulty):'')+'</small>',
-        fmt(r.correct)+' / '+fmt(r.total)+' · '+pct(r.correct,r.total),durationLabel(r.elapsedSeconds)]))+'</section>':''));
-  page.querySelector("#review-start")?.addEventListener("click",e=>startSession({mode:"review",topics:[],count:5,lang:"ru"},e.currentTarget));
+function progress(view='summary') {
+  setView(window.ReplayProgress.render(model.progress,model.topics,view||'summary'));
+  page.querySelector('#review-start')?.addEventListener('click',e=>startSession({mode:'review',topics:[],count:5,lang:'ru'},e.currentTarget));
+  page.querySelector('#review-exact')?.addEventListener('click',e=>startSession({mode:'review',topics:[],count:Math.min(20,model.progress.mistakeCount),lang:'ru',reviewStrategy:'exact'},e.currentTarget));
   bindLearningPath();
-  page.querySelector("#review-exact")?.addEventListener("click",e=>startSession({mode:"review",topics:[],count:Math.min(20,p.mistakeCount),lang:"ru",reviewStrategy:"exact"},e.currentTarget));
+}
+
+function updateAccountNav() {
+  const nav=document.querySelector('#account-nav');
+  if(!nav)return;
+  nav.innerHTML=model.identity?.authAvailable?'<a class="account-link" href="#'+(model.identity.account?'account':'login')+'">'+esc(model.identity.account?.username||'Войти')+'</a>':'';
+}
+
+async function changeIdentity(value,{stale=false}={}) {
+  routeVersion++;
+  stopTimer();session=null;
+  model.identity={mode:value.mode,authAvailable:value.authAvailable,account:value.account||null,cookieLifetimeDays:value.cookieLifetimeDays,guestAvailable:value.guestAvailable};
+  model.progress=null;updateAccountNav();
+  try {
+    const keys=[];
+    for(let i=0;i<sessionStorage.length;i++){const key=sessionStorage.key(i);if(key?.startsWith(draftPrefix)||key?.startsWith('replay-course-search-'))keys.push(key);}
+    keys.forEach(key=>sessionStorage.removeItem(key));
+  } catch {}
+  if(stale)await route(true);
+}
+
+function accountPage(mode) {
+  const mountedPath=activePath();
+  setView(window.ReplayAccount.render(mode,model.identity));
+  const dispose=window.ReplayAccount.mount(page,{mode,request,onIdentity:(value,options={})=>changeIdentity(value,{stale:options.stale||activePath()!==mountedPath}),onDone:()=>{location.hash=model.identity?.guestAvailable===false?'login':'home';}});
+  graphCleanup.push(dispose);
 }
 
 function solution(items) {
@@ -738,6 +733,7 @@ async function route(moveFocus=false) {
   let [name,...pathParts]=activePath().split("/");
   let arg=pathParts.join("/");
   try { arg=arg===undefined?"":decodeURIComponent(arg); } catch {arg="";}
+  if(model.identity?.guestAvailable===false&&!model.identity.account&&['home','topics','progress','session','lesson','test','bjb','sat'].includes(name)){name='login';arg='';}
   stopTimer();
   message("");
   window.scrollTo(0,0);
@@ -773,9 +769,10 @@ async function route(moveFocus=false) {
     }
     else if(name==="test"||name==="sat") construct(arg,name==="sat");
     else if(name==="bjb") construct(arg,false,true);
-    else if(name==="progress") progress();
+    else if(name==="progress") progress(arg);
+    else if(["login","register","recover","account"].includes(name)) accountPage(name);
     else if(name==="guide") {
-      setView(heading("Как пользоваться")+window.ReplayGuide.content(model.identity?.mode));
+      setView(heading("Справка")+window.ReplayGuide.content(model.identity));
       page.querySelector("#guide-start").addEventListener("click",()=>window.ReplayGuide.start());
       page.querySelector("#reproduce-form").addEventListener("submit",event=>{
         event.preventDefault();
@@ -798,12 +795,11 @@ async function route(moveFocus=false) {
 
 async function init() {
   try {
-    model.identity=await request("identity");
+    try{model.identity=await request("identity");}
+    catch(error){model.identity=await request('auth/me');if(!model.identity.authAvailable)throw error;}
+    updateAccountNav();
     const storageNotice=document.querySelector("#storage-notice");
-    if(storageNotice&&model.identity.mode==="browser"){
-      storageNotice.hidden=false;
-      storageNotice.textContent="Твоя история сохраняется для этого браузера. Подробнее — в разделе «Как пользоваться».";
-    }
+    if(storageNotice)storageNotice.hidden=true;
     model={...model,...await request("catalog")};
     addEventListener("hashchange",()=>route(true));
     await route();

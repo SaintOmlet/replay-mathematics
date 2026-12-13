@@ -22,6 +22,7 @@ function render(markup) {
   });
   const buttons = [...html.matchAll(/data-select="([^"]+)"/g)].map(match => ({
     dataset: {select: match[1]}, addEventListener(event, fn) {this[event] = fn;},
+    attributes: {}, setAttribute(name,value) {this.attributes[name]=value;},
   }));
   form = {inputs, buttons, settings: {count: '5', difficulty: 'mixed', secondsPerQuestion: '240'},
     addEventListener(event, fn) {this[event] = fn;},
@@ -62,7 +63,8 @@ for(const unitId of unitIds) {
   const expected = topics.filter(t => t.unitId === unitId && !t.satOnly && t.level === 'core').map(t => t.id);
   assert.deepEqual(form.inputs.map(input => input.value), expected, 'BЖБ offers only the selected unit core: ' + unitId);
   assert(form.inputs.every(input => input.checked), 'Every core topic is selected initially');
-  assert.match(html, /БЖБ · /);
+  assert.match(html, /Тест · /);
+  assert.equal(form.buttons.find(button=>button.dataset.select==='all').attributes['aria-pressed'],'true');
   assert(!form.buttons.some(button => /^[789]$/.test(button.dataset.select)), 'BЖБ cannot expand to a whole grade');
   form.buttons.find(button => button.dataset.select === 'clear').click();
   assert(form.inputs.every(input => !input.checked));

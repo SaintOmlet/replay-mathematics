@@ -84,3 +84,10 @@ class BrowserIdentities:
         cookie[name].update({"path": "/", "max-age": str(IDENTITY_SECONDS),
                              "httponly": True, "samesite": "Lax", "secure": secure})
         return owner, cookie[name].OutputString()
+
+    def revoke(self, header, name=COOKIE_NAME):
+        token = self.token(header, name)
+        if token:
+            with self.store.transaction() as conn:
+                conn.execute('DELETE FROM browser_identities WHERE token_hash=?',
+                             (hashlib.sha256(token.encode('ascii')).hexdigest(),))

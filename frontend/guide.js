@@ -40,7 +40,7 @@ window.ReplayGuide = (() => {
   function refresh() {
     document.querySelectorAll(".guide-target").forEach(node=>node.classList.remove("guide-target"));
     if(current<0) {
-      mount.innerHTML=dismissed?"":'<aside class="surface guide-status" aria-label="Знакомство с Replay">'+
+      mount.innerHTML=dismissed||!location.hash.startsWith('#guide')?"":'<aside class="surface guide-status" aria-label="Знакомство с Replay">'+
         '<span>Впервые в Replay?</span><div class="actions"><button class="btn secondary compact" data-guide="start">Пройти тур</button>'+
         '<button class="btn plain compact" data-guide="skip">Пропустить</button></div></aside>';
       return;
@@ -100,10 +100,12 @@ window.ReplayGuide = (() => {
     ["Где лежат данные","Историю хранит локальный файл data/study.sqlite3. Перед переносом останови сервер и скопируй папку data. Синхронизации нет. Неотправленный ответ хранится в текущей вкладке браузера и восстанавливается при обновлении того же вопроса до истечения времени. Закрытие вкладки может удалить черновик. Отправленные ответы остаются в базе. ИИ-наставнику нужен интернет и ключ Groq."],
   ];
 
-  function content(storageMode) {
+  function content(identity) {
+    const storageMode=typeof identity==="string"?identity:identity?.mode;
+    const account=typeof identity==="object"&&identity?.authAvailable;
     return '<section class="surface panel guide-reference stack"><button class="btn primary" id="guide-start">Запустить тур</button>'+
       sections.map(([title,text])=>'<section class="guide-entry"><h2>'+title+'</h2><p>'+(storageMode==="browser"&&title==="Где лежат данные"?
-        "В этой версии история хранится на сервере отдельно для каждого профиля браузера. Доступ сохраняет служебная cookie на срок до года. Другой браузер или устройство получит отдельную пустую историю; синхронизации и восстановления через почту пока нет. При очистке cookie доступ к прежней истории потеряется. Черновики ответов остаются в текущей вкладке, а открытый шаг урока — в этом браузере. Онлайн-версия требует соединения с сервером; для офлайн-занятий используй отдельную Windows-сборку.":text)+'</p>'+
+        (account?"Войди в аккаунт, чтобы открыть свой прогресс на другом устройстве. При создании аккаунта сохрани резервный код: он нужен для восстановления пароля. Без входа история привязана к этому браузеру. Черновики ответов сохраняются в текущей вкладке.":"Без входа история привязана к этому браузеру. При очистке cookie доступ к ней потеряется. Черновики ответов сохраняются в текущей вкладке."):text)+'</p>'+
       (title==="Как появляются задачи"?'<form id="reproduce-form" class="guide-reproduce">'+
         '<label class="setting" for="problem-id">Код задачи<input class="field" id="problem-id" placeholder="Например, linear:130" maxlength="80" required></label>'+
         '<button class="btn secondary" type="submit">Открыть задачу</button></form>':'')+'</section>').join("")+'</section>';

@@ -224,6 +224,12 @@ def present(question):
     if r.get('kind')=='plane_region' and family in ('single_parabola','single_circle','parabola_line','between_parabolas','disk_halfplane') and prompt.endswith(PLANE_SUFFIX):
         lead=prompt[:-len(PLANE_SUFFIX)]
         if lead.startswith(('Изобрази всю область ','Изобрази ВСЁ решение системы ')):
+            if family in ('single_parabola','single_circle'):
+                prefix='Изобрази всю область '
+                math=lead[len(prefix):].rstrip('.')
+                if re.fullmatch(r'[xy\d\s().+*/^<>=≤≥−-]+',math):
+                    from .math_display import expression
+                    lead='Изобрази область '+expression(math)+'.'
             return result(prompt,lead,[row('Дополнительно','Найди всю точную проекцию области на Ox. Окно рисунка не ограничивает область.')])
     if family in _SIMPLE:
         kind,pattern=_SIMPLE[family]

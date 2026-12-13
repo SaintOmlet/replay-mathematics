@@ -11,6 +11,7 @@ from . import desmos
 from .identity import BrowserIdentities, COOKIE_NAME, RequestBudget
 from .server import Handler, CoachLimiter, SECURITY_POLICY, ROOT
 from .storage import ApiError, StudyStore
+from .accounts import Accounts, COOKIE_NAME as ACCOUNT_COOKIE_NAME, cookie as account_cookie
 
 
 class Headers(dict):
@@ -35,7 +36,9 @@ class ReplayApplication:
         self.host = parsed.netloc.lower()
         self.scheme, self.preview = parsed.scheme, preview
         self.cookie_name = "replay_preview" if preview else COOKIE_NAME
+        self.account_cookie_name = 'replay_account_preview' if preview else ACCOUNT_COOKIE_NAME
         self.identities, self.budget = BrowserIdentities(store, max_profiles=500), RequestBudget()
+        self.accounts = Accounts(store)
         configuration = {"available": False, "version": desmos.VERSION}
         # Production use is an explicit operator decision; never read local keys.
         key = os.environ.get("REPLAY_DESMOS_API_KEY", "")
@@ -68,6 +71,9 @@ class HostedRequest(Handler):
         self.headers["Content-Length"] = environ.get("CONTENT_LENGTH", "0") or "0"
         self.owner = None
         self.pending_cookie = None
+        self.pending_cookies = []
+        self.account = None
+        self.account_checked = False
 
     def check_host(self):
         if self.headers["Host"].lower() != self.app.host:
@@ -86,8 +92,15 @@ class HostedRequest(Handler):
 
     def resolve_owner(self):
         if self.owner is None:
-            self.owner = self.app.identities.resolve(self.headers["Cookie"], self.app.cookie_name)
+            account = self.resolve_account()
+            self.owner = account['id'] if account else self.app.identities.resolve(self.headers["Cookie"], self.app.cookie_name)
         return self.owner
+
+    def resolve_account(self):
+        if not self.account_checked:
+            self.account = self.app.accounts.resolve(self.headers['Cookie'], self.app.account_cookie_name)
+            self.account_checked = True
+        return self.account
 
     def request_store(self, path):
         if path in {"/api/health", "/api/catalog", "/api/identity",
@@ -104,11 +117,92 @@ class HostedRequest(Handler):
         if owner is None:
             if self.command != "GET":
                 raise ApiError(401, "Сначала открой приложение в браузере.")
-            self.app.budget.consume("new-profiles-minute", 30)
-            self.app.budget.consume("new-profiles-day", 300, 86400)
-            self.owner, self.pending_cookie = self.app.identities.issue(
-                self.app.cookie_name, secure=not self.app.preview)
-        return {"mode": "browser", "cookieLifetimeDays": 365}
+            self.owner, self.pending_cookie = self.issue_guest()
+        return self.identity_data()
+
+    def issue_guest(self):
+        self.app.budget.consume('new-profiles-minute', 30)
+        self.app.budget.consume('new-profiles-day', 300, 86400)
+        return self.app.identities.issue(self.app.cookie_name, secure=not self.app.preview)
+
+    def identity_data(self):
+        account = self.resolve_account()
+        return {'mode': 'browser', 'cookieLifetimeDays': 30 if account else 365, 'authAvailable': True,
+                'guestAvailable': self.resolve_owner() is not None,
+                'account': {'username': account['username']} if account else None}
+
+    def dispatch_api(self, method, path, payload):
+        if path == '/api/auth/me' and method in ('GET', 'HEAD'):
+            # Login must remain reachable even when the anonymous-profile quota
+            # is full. This endpoint only reads credentials; it never allocates.
+            return self.identity_data()
+        if not path.startswith('/api/auth/'):
+            return super().dispatch_api(method, path, payload)
+        if method != 'POST':
+            raise ApiError(405, 'Этот запрос отправляется из формы входа.')
+        schemas = {
+            '/api/auth/register': {'username', 'password'},
+            '/api/auth/login': {'username', 'password'},
+            '/api/auth/logout': set(),
+            '/api/auth/recover': {'username', 'recoveryCode', 'newPassword'},
+            '/api/auth/change-password': {'currentPassword', 'newPassword'},
+        }
+        if path not in schemas:
+            raise ApiError(404, 'Страница не найдена.')
+        if not isinstance(payload, dict) or set(payload) != schemas[path]:
+            raise ApiError(400, 'Проверь поля формы.')
+        address = self.environ.get('REMOTE_ADDR', '')
+        current = self.resolve_account()
+        if path == '/api/auth/logout':
+            guest = self.app.identities.resolve(self.headers['Cookie'], self.app.cookie_name)
+            if current is None and guest is None:
+                raise ApiError(401, 'Сначала открой приложение или войди в аккаунт.')
+            self.app.accounts.revoke(self.headers['Cookie'], self.app.account_cookie_name)
+            self.app.identities.revoke(self.headers['Cookie'], self.app.cookie_name)
+            self.pending_cookies.append(account_cookie('', self.app.account_cookie_name,
+                                                      secure=not self.app.preview, clear=True))
+            self.account, self.account_checked = None, True
+            self.owner = None
+            try:
+                self.owner, fresh = self.issue_guest()
+                self.pending_cookies.append(fresh)
+            except ApiError as error:
+                if error.status not in (429, 503):
+                    raise
+                # Quota exhaustion must never prevent account logout or leave
+                # stale guest credentials in a shared browser.
+                self.pending_cookies.append(account_cookie('', self.app.cookie_name,
+                                                          secure=not self.app.preview, clear=True))
+            return self.identity_data()
+        recovery = None
+        if path == '/api/auth/register':
+            if current:
+                raise ApiError(409, 'Чтобы создать другой аккаунт, сначала выйди.')
+            guest = self.app.identities.resolve(self.headers['Cookie'], self.app.cookie_name)
+            account, token, recovery = self.app.accounts.register(payload['username'], payload['password'],
+                                                                  guest_owner=guest, address=address)
+        elif path == '/api/auth/login':
+            account, token = self.app.accounts.login(payload['username'], payload['password'], address=address)
+        elif path == '/api/auth/recover':
+            account, token, recovery = self.app.accounts.recover(payload['username'], payload['recoveryCode'],
+                                                                 payload['newPassword'], address=address)
+        else:
+            if current is None:
+                raise ApiError(401, 'Войди в аккаунт, чтобы сменить пароль.')
+            account, token, recovery = self.app.accounts.change_password(current, payload['currentPassword'],
+                                                                         payload['newPassword'], address=address)
+        # Success replaces the credential. Neither old account nor guest tokens
+        # can expose another person's progress after an account switch/logout.
+        self.app.accounts.revoke(self.headers['Cookie'], self.app.account_cookie_name)
+        self.app.identities.revoke(self.headers['Cookie'], self.app.cookie_name)
+        self.pending_cookies.append(account_cookie('', self.app.cookie_name,
+                                                  secure=not self.app.preview, clear=True))
+        self.pending_cookies.append(account_cookie(token, self.app.account_cookie_name, secure=not self.app.preview))
+        self.account, self.account_checked, self.owner = account, True, account['id']
+        data = self.identity_data()
+        if recovery:
+            data['recoveryCode'] = recovery
+        return data
 
     def send_bytes(self, status, body, mime, policy=None, resource_policy="same-origin"):
         headers = [
@@ -120,6 +214,7 @@ class HostedRequest(Handler):
             headers.append(("Strict-Transport-Security", "max-age=31536000"))
         if self.pending_cookie:
             headers.append(("Set-Cookie", self.pending_cookie))
+        headers.extend(('Set-Cookie', value) for value in self.pending_cookies)
         if status == 405:
             headers.append(("Allow", "GET, HEAD, POST"))
         self.response = status, body, headers
