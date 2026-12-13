@@ -29,9 +29,10 @@ vm.runInContext("request=async path=>{calls.push(path);return path==='identity'?
   await vm.runInContext('init()',ctx);
   assert.deepEqual(calls,['identity','auth/me','catalog','route'],'A full guest pool must still allow account sign-in bootstrap');
   const before=vm.runInContext('routeVersion',ctx);
-  await vm.runInContext("changeIdentity({mode:'browser',authAvailable:true,account:{username:'student'},recoveryCode:'must-not-persist'})",ctx);
+  await vm.runInContext("changeIdentity({mode:'browser',authAvailable:true,altchaRequired:true,account:{username:'student'},recoveryCode:'must-not-persist'})",ctx);
   assert.equal(vm.runInContext('routeVersion',ctx),before+1,'Identity change invalidates old-user page requests');
   assert.equal(vm.runInContext('model.identity.recoveryCode',ctx),undefined);
+  assert.equal(vm.runInContext('model.identity.altchaRequired',ctx),true,'Account changes preserve server captcha requirements');
   assert.equal(vm.runInContext('session',ctx),null);
   console.log("Hosted frontend PASS: identity bootstrap ordering and accurate browser/local data guidance");
 })().catch(error=>{console.error(error);process.exitCode=1;});

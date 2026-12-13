@@ -5,11 +5,13 @@ import json
 import tempfile
 import unittest
 from unittest.mock import patch
+from urllib.parse import urlsplit
 from wsgiref.util import setup_testing_defaults
 from wsgiref.validate import validator
 
 from backend.storage import StudyStore
 from backend.wsgi import ReplayApplication
+from tests.antibot_helpers import solve
 
 
 PASSWORD = 'correct horse battery staple'
@@ -20,11 +22,18 @@ class Client:
     def __init__(self, case):
         self.case, self.cookies = case, {}
 
-    def call(self, path, data=None, *, origin=None, host=None, method=None, cookie_header=None):
+    def call(self, path, data=None, *, origin=None, host=None, method=None, cookie_header=None, proof=True):
         method = method or ('POST' if data is not None else 'GET')
+        if (proof and method == 'POST' and path.startswith('/api/auth/') and path.rsplit('/', 1)[1]
+                in {'register', 'login', 'recover', 'change-password'} and isinstance(data, dict) and 'altcha' not in data):
+            # Solve the same public challenge as a real browser; never disable
+            # verification or manufacture trusted server state in HTTP tests.
+            challenge = self.call('/api/auth/challenge?action=' + path.rsplit('/', 1)[1], method='GET')['data']
+            data = {**data, 'altcha': solve(challenge)}
         raw = json.dumps(data).encode() if data is not None else b''
         env = {};setup_testing_defaults(env)
-        env.update(REQUEST_METHOD=method, PATH_INFO=path, QUERY_STRING='',
+        parsed = urlsplit(path)
+        env.update(REQUEST_METHOD=method, PATH_INFO=parsed.path, QUERY_STRING=parsed.query,
                    HTTP_HOST=host or 'replay.example', SERVER_NAME='replay.example',
                    SERVER_PORT='443', REMOTE_ADDR='127.0.0.1',
                    **{'wsgi.url_scheme': 'https', 'wsgi.input': io.BytesIO(raw), 'wsgi.errors': io.StringIO()})

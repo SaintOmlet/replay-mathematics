@@ -4,7 +4,7 @@ import argparse
 import os
 from pathlib import Path
 from types import SimpleNamespace
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 from http import HTTPStatus
 
 from . import desmos
@@ -12,6 +12,7 @@ from .identity import BrowserIdentities, COOKIE_NAME, RequestBudget
 from .server import Handler, CoachLimiter, SECURITY_POLICY, ROOT
 from .storage import ApiError, StudyStore
 from .accounts import Accounts, COOKIE_NAME as ACCOUNT_COOKIE_NAME, cookie as account_cookie
+from .antibot import Antibot
 
 
 class Headers(dict):
@@ -39,6 +40,7 @@ class ReplayApplication:
         self.account_cookie_name = 'replay_account_preview' if preview else ACCOUNT_COOKIE_NAME
         self.identities, self.budget = BrowserIdentities(store, max_profiles=500), RequestBudget()
         self.accounts = Accounts(store)
+        self.antibot = Antibot(store)
         configuration = {"available": False, "version": desmos.VERSION}
         # Production use is an explicit operator decision; never read local keys.
         key = os.environ.get("REPLAY_DESMOS_API_KEY", "")
@@ -128,10 +130,25 @@ class HostedRequest(Handler):
     def identity_data(self):
         account = self.resolve_account()
         return {'mode': 'browser', 'cookieLifetimeDays': 30 if account else 365, 'authAvailable': True,
+                'altchaRequired': True,
                 'guestAvailable': self.resolve_owner() is not None,
                 'account': {'username': account['username']} if account else None}
 
     def dispatch_api(self, method, path, payload):
+        if path == '/api/auth/challenge':
+            # A HEAD/readiness probe must never allocate one-use challenges.
+            if method != 'GET':
+                raise ApiError(405, 'Открой проверку через форму входа.')
+            query = self.environ.get('QUERY_STRING', '')
+            if len(query) > 128:
+                raise ApiError(400, 'Неизвестная форма проверки.')
+            try:
+                values = parse_qs(query, keep_blank_values=True, strict_parsing=True)
+            except ValueError:
+                raise ApiError(400, 'Неизвестная форма проверки.') from None
+            if set(values) != {'action'} or len(values['action']) != 1:
+                raise ApiError(400, 'Неизвестная форма проверки.')
+            return self.app.antibot.challenge(values['action'][0], address=self.environ.get('REMOTE_ADDR', ''))
         if path == '/api/auth/me' and method in ('GET', 'HEAD'):
             # Login must remain reachable even when the anonymous-profile quota
             # is full. This endpoint only reads credentials; it never allocates.
@@ -149,7 +166,8 @@ class HostedRequest(Handler):
         }
         if path not in schemas:
             raise ApiError(404, 'Страница не найдена.')
-        if not isinstance(payload, dict) or set(payload) != schemas[path]:
+        allowed_proof = {'altcha'} if path != '/api/auth/logout' else set()
+        if not isinstance(payload, dict) or set(payload) - allowed_proof != schemas[path]:
             raise ApiError(400, 'Проверь поля формы.')
         address = self.environ.get('REMOTE_ADDR', '')
         current = self.resolve_account()
@@ -174,6 +192,9 @@ class HostedRequest(Handler):
                 self.pending_cookies.append(account_cookie('', self.app.cookie_name,
                                                           secure=not self.app.preview, clear=True))
             return self.identity_data()
+        # Single-use proof is consumed before any password hash. Wrong passwords
+        # require a fresh challenge, preventing reuse to amplify guessing.
+        self.app.antibot.consume(payload.get('altcha'), path.rsplit('/', 1)[1])
         recovery = None
         if path == '/api/auth/register':
             if current:
@@ -217,6 +238,8 @@ class HostedRequest(Handler):
         headers.extend(('Set-Cookie', value) for value in self.pending_cookies)
         if status == 405:
             headers.append(("Allow", "GET, HEAD, POST"))
+        if getattr(self, 'retry_after', 0):
+            headers.append(('Retry-After', str(self.retry_after)))
         self.response = status, body, headers
 
 

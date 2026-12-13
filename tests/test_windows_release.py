@@ -76,6 +76,15 @@ class WindowsReleaseTests(unittest.TestCase):
             self.assertTrue(all(release.safe_name(row["path"]) for row in manifest["files"]))
             self.assertNotIn(str(self.root), json.dumps(manifest))
 
+    def test_altcha_release_keeps_license_manifest_and_external_worker(self):
+        unexpected = "frontend/vendor/altcha/2.3.0/local-config.json"
+        self.write(unexpected, "not public")
+        with zipfile.ZipFile(self.archive()) as archive:
+            self.assertTrue(release.VENDOR_FILES.issubset(archive.namelist()))
+            self.assertNotIn(unexpected, archive.namelist())
+            for name in release.VENDOR_FILES:
+                self.assertEqual(archive.read(name), (self.root / name).read_bytes())
+
     def test_bytes_are_identical_despite_source_mtimes_and_previous_archives(self):
         first = self.archive("output/first.zip")
         for path in release.collect_sources(self.root).values():

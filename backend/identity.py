@@ -31,13 +31,17 @@ class RequestBudget:
                     del self.buckets[old]
             if key not in self.buckets:
                 if len(self.buckets) >= 512:
-                    raise ApiError(429, "Сервис занят. Попробуй через минуту.")
+                    error = ApiError(429, "Сервис занят. Попробуй через минуту.")
+                    error.retry_after = 60
+                    raise error
                 self.buckets[key] = (now, window, deque())
             _, span, values = self.buckets[key]
             while values and values[0] <= now - span:
                 values.popleft()
             if len(values) >= limit:
-                raise ApiError(429, "Слишком много запросов. Попробуй позже.")
+                error = ApiError(429, "Слишком много запросов. Попробуй позже.")
+                error.retry_after = max(1, int(span - (now - values[0]) + 0.999))
+                raise error
             values.append(now)
             self.buckets[key] = (now, span, values)
 

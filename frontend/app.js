@@ -401,7 +401,7 @@ function updateAccountNav() {
 async function changeIdentity(value,{stale=false}={}) {
   routeVersion++;
   stopTimer();session=null;
-  model.identity={mode:value.mode,authAvailable:value.authAvailable,account:value.account||null,cookieLifetimeDays:value.cookieLifetimeDays,guestAvailable:value.guestAvailable};
+  model.identity={mode:value.mode,authAvailable:value.authAvailable,altchaRequired:value.altchaRequired,account:value.account||null,cookieLifetimeDays:value.cookieLifetimeDays,guestAvailable:value.guestAvailable};
   model.progress=null;updateAccountNav();
   try {
     const keys=[];

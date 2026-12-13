@@ -20,7 +20,7 @@ from .diagnostics import explain, graph_description
 
 
 TEST_SECONDS = 240
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 TEST_DURATIONS = {60, 120, TEST_SECONDS, 360}
 
 
@@ -94,6 +94,16 @@ class StudyStore:
                 created_at REAL NOT NULL, expires_at REAL NOT NULL,
                 FOREIGN KEY(account_id) REFERENCES accounts(id))""")
             conn.execute("CREATE INDEX IF NOT EXISTS auth_sessions_account ON auth_sessions(account_id, created_at)")
+            conn.execute("""CREATE TABLE IF NOT EXISTS auth_failures (
+                account_key TEXT PRIMARY KEY NOT NULL, failures INTEGER NOT NULL,
+                window_start REAL NOT NULL, blocked_until REAL NOT NULL, updated_at REAL NOT NULL)""")
+            conn.execute("CREATE INDEX IF NOT EXISTS auth_failures_age ON auth_failures(updated_at)")
+            conn.execute("""CREATE TABLE IF NOT EXISTS antibot_challenges (
+                challenge TEXT PRIMARY KEY NOT NULL, salt TEXT UNIQUE NOT NULL, action TEXT NOT NULL,
+                expires_at REAL NOT NULL, max_number INTEGER NOT NULL)""")
+            conn.execute("CREATE INDEX IF NOT EXISTS antibot_expiry ON antibot_challenges(expires_at)")
+            conn.execute("""CREATE TABLE IF NOT EXISTS security_settings (
+                name TEXT PRIMARY KEY NOT NULL, value BLOB NOT NULL)""")
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
     def for_owner(self, owner_id):

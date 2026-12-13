@@ -51,8 +51,8 @@ def _validate(connection):
     if connection.execute("PRAGMA integrity_check(10)").fetchall() != [("ok",)]:
         raise BackupError("SQLite integrity check failed.")
     version = connection.execute("PRAGMA user_version").fetchone()[0]
-    if version not in (1, 2, 3):
-        raise BackupError("Only Replay database schema versions 1, 2 and 3 are supported.")
+    if version not in (1, 2, 3, 4):
+        raise BackupError("Only Replay database schema versions 1, 2, 3 and 4 are supported.")
     expected = {"sessions": {"ordinal", "id", "body"}, "completed_lessons": {"topic_id", "completed_at"}}
     if version >= 2:
         expected["sessions"].add("owner_id")
@@ -61,6 +61,10 @@ def _validate(connection):
     if version >= 3:
         expected["accounts"] = {"id", "username", "password_hash", "recovery_hash", "created_at", "password_changed_at"}
         expected["auth_sessions"] = {"token_hash", "account_id", "created_at", "expires_at"}
+    if version >= 4:
+        expected["auth_failures"] = {"account_key", "failures", "window_start", "blocked_until", "updated_at"}
+        expected["antibot_challenges"] = {"challenge", "salt", "action", "expires_at", "max_number"}
+        expected["security_settings"] = {"name", "value"}
     tables = dict(connection.execute("SELECT name, type FROM sqlite_master"))
     if any(tables.get(table) != "table" for table in expected):
         raise BackupError("The file is not a Replay study database.")
@@ -74,6 +78,11 @@ def _validate(connection):
                             ["id"] if table == "accounts" else ["token_hash"])
             if primary_key != required_key:
                 raise BackupError("The Replay database ownership schema is incomplete.")
+        if version >= 4 and table in ("auth_failures", "antibot_challenges", "security_settings"):
+            primary_key = [row[1] for row in sorted(columns, key=lambda row: row[5]) if row[5]]
+            if primary_key != [{"auth_failures": "account_key", "antibot_challenges": "challenge",
+                                "security_settings": "name"}[table]]:
+                raise BackupError("The Replay security schema is incomplete.")
     return version
 
 

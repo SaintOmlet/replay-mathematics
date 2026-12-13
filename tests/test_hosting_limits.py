@@ -12,7 +12,9 @@ from backend.wsgi import create_app
 
 
 class HostingStorageLimits(unittest.TestCase):
-    limit = 65536
+    # Schema 4 includes persistent lockout/challenge tables; leave enough room
+    # for the empty schema before deliberately filling this disposable database.
+    limit = 128 * 1024
 
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()

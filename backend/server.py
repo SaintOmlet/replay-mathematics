@@ -27,7 +27,7 @@ BODY_LIMIT = 16 * 1024
 SECURITY_POLICY = (
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; "
-    "frame-ancestors 'none'; form-action 'self'"
+    "frame-ancestors 'none'; form-action 'self'; worker-src 'self'"
 )
 
 
@@ -102,7 +102,11 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 raise ApiError(404, "Страница не найдена.")
         except ApiError as error:
-            self.send_json(error.status, {"error": str(error)})
+            self.retry_after = min(86400, max(1, int(error.retry_after))) if getattr(error, 'retry_after', 0) else 0
+            data = {"error": str(error)}
+            if self.retry_after:
+                data['retryAfter'] = self.retry_after
+            self.send_json(error.status, data)
         except (BrokenPipeError, ConnectionResetError):
             return
         except Exception as error:

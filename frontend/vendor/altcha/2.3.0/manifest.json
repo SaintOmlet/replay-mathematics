@@ -1,0 +1,14 @@
+{
+  "package": "altcha",
+  "version": "2.3.0",
+  "license": "MIT",
+  "source": "https://registry.npmjs.org/altcha/-/altcha-2.3.0.tgz",
+  "npmIntegrity": "sha512-vl8I0dQvSQB7/Mx09XuWZ1+LdSP7vEda6OLbg9kUQ2ZO2LT7MzgUyLK7Iips+GAV6c0ntVcS1XWOqhEPpwbDhQ==",
+  "files": {
+    "altcha.css": "2be949d41cb204467d89f724622e67d7505595ac85a4114d0ccdb1ac6c62c53d",
+    "altcha.js": "f8c0ae32b82b6da010195457b04ee444bc854a2eb4679c13040f4167ff6a413e",
+    "LICENSE.txt": "74aa56cabe930086caec41910278796acea0f4b0582af3a83ff3d3271674c702",
+    "ru.js": "83466550897986dedb1aebb7078c2bea33d5d71c6579536b6d69902c5c19faf1",
+    "worker.js": "9ad5e1ba86463f19f5036181122bb38c055fef01e20e05ac9269bec9eede89c8"
+  }
+}

@@ -4,14 +4,18 @@ const context={window:{},FormData:class {constructor(form){return new Map(Object
 vm.createContext(context);vm.runInContext(fs.readFileSync('frontend/account.js','utf8'),context);
 const ui=context.window.ReplayAccount;
 const login=ui.render('login',{authAvailable:true});assert.match(login,/autocomplete="current-password"/);assert.doesNotMatch(login,/type="email"/);
+assert.match(login,/id="account-antibot"/,'Hosted forms fail closed when older identity payload omits the flag');
+assert.doesNotMatch(ui.render('login',{authAvailable:true,altchaRequired:false}),/account-antibot/,'Only an explicit test seam can disable the client widget');
 assert.match(login,/method="post" action="\/api\/auth\/login"/,'Native fallback must never put passwords in the URL');
 const register=ui.render('register',{authAvailable:true});assert.match(register,/minlength="12"/);assert.match(register,/name="confirmation"/);
 assert.doesNotMatch(ui.render('account',{authAvailable:true,account:{username:'<script>'}}),/<script>/);
 assert.match(ui.render('account',{authAvailable:true,account:null}),/data-account-mode="login"/);
-function fixture(mode='login') {
+for(const mode of ['login','register','recover','account'])assert.match(ui.render(mode,{authAvailable:true,altchaRequired:true,account:mode==='account'?{username:'student'}:null}),/id="account-antibot"[\s\S]+type="submit" disabled/);
+assert.doesNotMatch(ui.render('login',{authAvailable:false,altchaRequired:true}),/account-antibot/);
+function fixture(mode='login',protectedForm=false) {
   const button={disabled:false},error={hidden:true,textContent:''},secret={value:'do not retain'};
   const form={dataset:{accountMode:mode},values:{username:'student',password:'long test phrase'},events:{},reset(){secret.value='';},querySelector:()=>button,addEventListener(type,fn){this.events[type]=fn;},removeEventListener(type){delete this.events[type];}};
-  const host={querySelector(selector){return selector==='#account-form'?form:selector==='#account-error'?error:null;},querySelectorAll(selector){return selector==='[data-password]'?[]:[secret];}};
+  const host={querySelector(selector){return selector==='#account-form'?form:selector==='#account-error'?error:selector==='#account-antibot'&&protectedForm?{}:null;},querySelectorAll(selector){return selector==='[data-password]'?[]:[secret];}};
   return {host,form,button,error,secret};
 }
 (async()=>{
@@ -24,5 +28,13 @@ function fixture(mode='login') {
   const h=fixture();let resolve;let stale=0;
   let lateOptions;
   const cleanup=ui.mount(h.host,{request:()=>new Promise(r=>resolve=r),onIdentity:async(value,options)=>{stale++;lateOptions=options;},onDone:()=>stale++});const pending=h.form.events.submit({preventDefault(){}});cleanup();resolve({account:{username:'student'}});await pending;assert.equal(stale,1,'Cookie-changing success must synchronize identity even after leaving the form');assert.equal(lateOptions.stale,true);assert.equal(h.secret.value,'');
-  console.log('Account UI PASS: guest route, password confirmation, late cookie synchronization and secret cleanup');
+  let challengeOptions,token='',resets=0,disposed=0,attempts=0;
+  context.window.ReplayAntibot={mount(host,options){challengeOptions=options;return{proof:()=>token,reset(){resets++;token='';options.onChange(false);},dispose(){disposed++;token='';}};}};
+  const protectedLogin=fixture('login',true);const drop=ui.mount(protectedLogin.host,{request:async(path,payload)=>{attempts++;assert.equal(payload.altcha,'one-use-proof');throw new Error('Логин или пароль не подходят.');},onIdentity:async()=>{},onDone(){}});
+  assert.equal(challengeOptions.action,'login');assert.equal(protectedLogin.button.disabled,true);
+  await protectedLogin.form.events.submit({preventDefault(){}});assert.equal(attempts,0,'Manually dispatched submit cannot bypass proof');
+  token='one-use-proof';challengeOptions.onChange(true);assert.equal(protectedLogin.button.disabled,false);
+  await protectedLogin.form.events.submit({preventDefault(){}});assert.equal(attempts,1);assert.equal(resets,1,'Every attempted credential request consumes the proof');assert.equal(protectedLogin.button.disabled,true);assert.equal(protectedLogin.form.values.password,'long test phrase','Failed login does not erase the password');assert.match(protectedLogin.error.textContent,/не подходят/);
+  await protectedLogin.form.events.submit({preventDefault(){}});assert.equal(attempts,1,'A failed request cannot replay its previous proof');drop();assert.equal(disposed,1);assert.equal(protectedLogin.secret.value,'');
+  console.log('Account UI PASS: routes, native POST, confirmation, one-use ALTCHA gate, retry, late identity synchronization and secret cleanup');
 })().catch(error=>{console.error(error);process.exitCode=1;});

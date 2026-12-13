@@ -18,9 +18,11 @@ SUFFIXES = {"backend": {".py"}, "frontend": {".js", ".css", ".html", ".svg"},
             "tests": {".py", ".js"}, "audit": {".py", ".md"}}
 AUDIT_JSON = frozenset({"course-coverage.json", "REMAINING_ALGEBRA.json",
                         "REMAINING_GEOMETRY.json", "goal-action-review-20261212.json", "task-wording-review-20261213.json"})
+VENDOR_FILES = frozenset("frontend/vendor/altcha/2.3.0/" + name for name in
+                         ("altcha.js", "altcha.css", "worker.js", "ru.js", "LICENSE.txt", "manifest.json"))
 REQUIRED = ROOT_FILES | frozenset({"backend/server.py", "backend/storage.py",
                                   "backend/curriculum.py", "frontend/index.html",
-                                  "frontend/app.js", "frontend/styles.css"})
+                                  "frontend/app.js", "frontend/styles.css"}) | VENDOR_FILES
 FIXED_TIME = (1980, 1, 1, 0, 0, 0)
 EXCLUDED_DIRS = frozenset({"data", "dist", "output", "__pycache__", "node_modules"})
 RESERVED = frozenset({"con", "prn", "aux", "nul"} |
@@ -45,7 +47,7 @@ def safe_name(name):
 def permitted(name):
     if not safe_name(name):
         return False
-    if name in ROOT_FILES:
+    if name in ROOT_FILES or name in VENDOR_FILES:
         return True
     parts = PurePosixPath(name).parts
     if len(parts) < 2 or parts[0] not in SUFFIXES:

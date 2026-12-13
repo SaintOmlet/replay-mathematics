@@ -18,6 +18,9 @@ SCRYPT_N, SCRYPT_R, SCRYPT_P = 2 ** 14, 8, 5
 _PREFIX = f'scrypt${SCRYPT_N}${SCRYPT_R}${SCRYPT_P}$'
 _USERNAME = re.compile(r'[a-z][a-z0-9_]{2,31}\Z', re.ASCII)
 _GENERIC = 'Логин или пароль не подходят.'
+LOCKOUT_SECONDS = 15 * 60
+LOCKOUT_ATTEMPTS = 5
+MAX_FAILURE_KEYS = 5000
 
 
 def username(value):
@@ -106,6 +109,49 @@ class Accounts:
         finally:
             self.hash_slot.release()
 
+    @staticmethod
+    def _failure_key(name):
+        return hashlib.sha256(name.encode('ascii')).hexdigest()
+
+    @staticmethod
+    def _locked(row, now):
+        if row and row[2] > now:
+            error = ApiError(429, 'Слишком много неверных попыток. Попробуй через 15 минут или восстанови доступ.')
+            error.retry_after = max(1, int(row[2] - now + 0.999))
+            raise error
+
+    def _check_lock(self, conn, key, now):
+        row = conn.execute('SELECT failures,window_start,blocked_until,updated_at FROM auth_failures WHERE account_key=?',
+                           (key,)).fetchone()
+        self._locked(row, now)
+        return row
+
+    def _wrong_password(self, conn, key, now):
+        row = self._check_lock(conn, key, now)
+        # Consecutive failures reset after 15 quiet minutes, measured from the
+        # latest failure; an old first-attempt timestamp cannot reset an active
+        # guessing sequence. Expired locks reset without extending a live lock.
+        failures = row[0] + 1 if row and row[3] > now - LOCKOUT_SECONDS and not row[2] else 1
+        started = row[1] if failures > 1 else now
+        blocked = now + LOCKOUT_SECONDS if failures >= LOCKOUT_ATTEMPTS else 0
+        conn.execute('DELETE FROM auth_failures WHERE updated_at<=? AND blocked_until<=?',
+                     (now - LOCKOUT_SECONDS, now))
+        if row is None and conn.execute('SELECT COUNT(*) FROM auth_failures').fetchone()[0] >= MAX_FAILURE_KEYS:
+            raise ApiError(503, 'Вход сейчас занят. Попробуй позже.')
+        conn.execute('''INSERT INTO auth_failures VALUES (?,?,?,?,?) ON CONFLICT(account_key)
+            DO UPDATE SET failures=excluded.failures,window_start=excluded.window_start,
+            blocked_until=excluded.blocked_until,updated_at=excluded.updated_at''',
+                     (key, failures, started, blocked, now))
+        return blocked
+
+    @staticmethod
+    def _wrong_error(blocked, now):
+        if blocked:
+            error = ApiError(429, 'Слишком много неверных попыток. Попробуй через 15 минут или восстанови доступ.')
+            error.retry_after = max(1, int(blocked - now + 0.999))
+            return error
+        return ApiError(401, _GENERIC)
+
     def resolve(self, header, name=COOKIE_NAME):
         token = BrowserIdentities.token(header, name)
         if token is None:
@@ -130,6 +176,13 @@ class Accounts:
     def register(self, raw_username, raw_password, *, guest_owner=None, address=''):
         self._throttle('register', raw_username, address)
         name, value = username(raw_username), password(raw_password)
+        # Reject a full store or duplicate before the expensive password KDF;
+        # the transaction below repeats both checks to handle racing requests.
+        with self.store.transaction(write=False) as conn:
+            if conn.execute('SELECT COUNT(*) FROM accounts').fetchone()[0] >= self.max_accounts:
+                raise ApiError(503, 'Регистрация временно недоступна.')
+            if conn.execute('SELECT 1 FROM accounts WHERE username=?', (name,)).fetchone():
+                raise ApiError(409, 'Этот логин уже занят. Выбери другой.')
         encoded = self._hash(lambda: hash_password(value))
         recovery, recovery_hash = _new_recovery()
         now = self.store.clock()
@@ -155,19 +208,33 @@ class Accounts:
     def login(self, raw_username, raw_password, *, address=''):
         self._throttle('login', raw_username, address)
         try:
-            name, value = username(raw_username), password(raw_password)
+            name = username(raw_username)
         except ApiError:
             raise ApiError(401, _GENERIC) from None
+        key = self._failure_key(name)
+        # An invalid/short password is still a failed attempt for a valid login.
+        # Its bounded dummy value keeps account-existence timing equivalent.
+        valid_shape = (isinstance(raw_password, str) and 1 <= len(raw_password) <= 128
+                       and not any(ord(c) < 32 or ord(c) == 127 or 0xD800 <= ord(c) <= 0xDFFF for c in raw_password))
+        value = raw_password if valid_shape else 'invalid password input'
         with self.store.transaction(write=False) as conn:
+            self._check_lock(conn, key, self.store.clock())
             row = conn.execute('SELECT id,password_hash FROM accounts WHERE username=?', (name,)).fetchone()
-        valid = self._hash(lambda: verify_password(value, row[1] if row else None))
-        if not valid or row is None:
-            raise ApiError(401, _GENERIC)
+        valid = self._hash(lambda: verify_password(value, row[1] if row else None)) and valid_shape
+        blocked, failed = 0, False
         with self.store.transaction() as conn:
-            current = conn.execute('SELECT password_hash FROM accounts WHERE id=?', (row[0],)).fetchone()
-            if not current or not secrets.compare_digest(current[0], row[1]):
-                raise ApiError(401, _GENERIC)
-            token = self._issue(conn, row[0])
+            now = self.store.clock()
+            self._check_lock(conn, key, now)
+            current = conn.execute('SELECT password_hash FROM accounts WHERE id=?', (row[0],)).fetchone() if row else None
+            if not valid or not current or not secrets.compare_digest(current[0], row[1]):
+                blocked = self._wrong_password(conn, key, now)
+                failed = True
+            else:
+                conn.execute('DELETE FROM auth_failures WHERE account_key=?', (key,))
+                token = self._issue(conn, row[0])
+        # Raising inside the transaction would roll back the failure counter.
+        if failed:
+            raise self._wrong_error(blocked, now)
         return {'id': row[0], 'username': name}, token
 
     def revoke(self, header, name=COOKIE_NAME):
@@ -178,20 +245,31 @@ class Accounts:
 
     def change_password(self, account, current_password, new_password, *, address=''):
         self._throttle('change-password', account['username'], address)
-        value, old = password(new_password), password(current_password)
+        value = password(new_password)
+        key = self._failure_key(account['username'])
+        valid_shape = (isinstance(current_password, str) and 1 <= len(current_password) <= 128
+                       and not any(ord(c) < 32 or ord(c) == 127 or 0xD800 <= ord(c) <= 0xDFFF for c in current_password))
+        old = current_password if valid_shape else 'invalid password input'
         with self.store.transaction(write=False) as conn:
+            self._check_lock(conn, key, self.store.clock())
             row = conn.execute('SELECT password_hash FROM accounts WHERE id=?', (account['id'],)).fetchone()
-        if not self._hash(lambda: verify_password(old, row[0] if row else None)):
-            raise ApiError(401, _GENERIC)
+        valid = self._hash(lambda: verify_password(old, row[0] if row else None)) and valid_shape
+        if not valid:
+            with self.store.transaction() as conn:
+                now = self.store.clock()
+                blocked = self._wrong_password(conn, key, now)
+            raise self._wrong_error(blocked, now)
         encoded = self._hash(lambda: hash_password(value))
         recovery, recovery_hash = _new_recovery()
         with self.store.transaction() as conn:
+            self._check_lock(conn, key, self.store.clock())
             current = conn.execute('SELECT password_hash FROM accounts WHERE id=?', (account['id'],)).fetchone()
             if not current or not secrets.compare_digest(current[0], row[0]):
                 raise ApiError(401, _GENERIC)
             conn.execute('UPDATE accounts SET password_hash=?,recovery_hash=?,password_changed_at=? WHERE id=?',
                          (encoded, recovery_hash, self.store.clock(), account['id']))
             conn.execute('DELETE FROM auth_sessions WHERE account_id=?', (account['id'],))
+            conn.execute('DELETE FROM auth_failures WHERE account_key=?', (key,))
             token = self._issue(conn, account['id'])
         return account, token, recovery
 
@@ -216,5 +294,6 @@ class Accounts:
             conn.execute('UPDATE accounts SET password_hash=?,recovery_hash=?,password_changed_at=? WHERE id=?',
                          (encoded, recovery_hash, self.store.clock(), row[0]))
             conn.execute('DELETE FROM auth_sessions WHERE account_id=?', (row[0],))
+            conn.execute('DELETE FROM auth_failures WHERE account_key=?', (self._failure_key(name),))
             token = self._issue(conn, row[0])
         return {'id': row[0], 'username': name}, token, recovery

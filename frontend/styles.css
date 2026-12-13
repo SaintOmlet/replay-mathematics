@@ -453,6 +453,8 @@ math { font-family: "Cambria Math", math; }
 .account-page .stack { gap:16px; }
 .account-page small { font-size:13px; }
 .account-name { font-weight:600; }
+.account-antibot { min-height:64px; max-width:100%; --altcha-max-width:100%; --altcha-color-border:var(--line); --altcha-border-radius:5px; --altcha-color-text:var(--ink); --altcha-color-base:var(--surface); --altcha-color-active:var(--primary); }
+.account-antibot .antibot-status { margin:0; font-size:13px; }
 .account-links { display:flex; flex-wrap:wrap; gap:20px; margin-top:22px; font-size:14px; }
 .password-field { display:flex; gap:8px; align-items:center; }
 .password-field input { min-width:0; flex:1; }

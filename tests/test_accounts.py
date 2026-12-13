@@ -118,16 +118,39 @@ class AccountsTests(unittest.TestCase):
 
     def test_pre_hash_budget_and_concurrency_guard(self):
         with patch('backend.accounts.verify_password', return_value=False) as verify:
-            for _ in range(10):
+            for _ in range(4):
                 self.denied(401, lambda: self.accounts.login('unknown', PASSWORD))
             self.denied(429, lambda: self.accounts.login('unknown', PASSWORD))
-            self.assertEqual(verify.call_count, 10)
+            self.denied(429, lambda: self.accounts.login('unknown', PASSWORD))
+            self.assertEqual(verify.call_count, 5)
         self.accounts.hash_slot.acquire()
         try:
             with patch('backend.accounts.hash_password', side_effect=AssertionError('must not hash')):
                 self.denied(503, lambda: self.accounts.register('newuser', PASSWORD))
         finally:
             self.accounts.hash_slot.release()
+
+    def test_staggered_consecutive_failures_lock_even_across_first_attempt_window(self):
+        with patch('backend.accounts.verify_password', return_value=False):
+            for moment in (1000.0, 1001.0, 1002.0, 1899.0):
+                self.now = moment
+                self.denied(401, lambda: self.accounts.login('unknown', PASSWORD))
+            self.now = 1901.0
+            self.denied(429, lambda: self.accounts.login('unknown', PASSWORD))
+        with self.store.transaction(write=False) as conn:
+            row = conn.execute('SELECT failures,blocked_until FROM auth_failures WHERE account_key=?',
+                               (Accounts._failure_key('unknown'),)).fetchone()
+        self.assertEqual(row, (5, 2801.0))
+
+    def test_fifteen_quiet_minutes_reset_consecutive_failure_count(self):
+        with patch('backend.accounts.verify_password', return_value=False):
+            self.denied(401, lambda: self.accounts.login('unknown', PASSWORD))
+            self.now += 900
+            self.denied(401, lambda: self.accounts.login('unknown', PASSWORD))
+        with self.store.transaction(write=False) as conn:
+            row = conn.execute('SELECT failures,blocked_until FROM auth_failures WHERE account_key=?',
+                               (Accounts._failure_key('unknown'),)).fetchone()
+        self.assertEqual(row, (1, 0.0))
 
     def test_schema_two_migration_and_schema_three_backup_keep_account_access(self):
         # Construct an actual previous-version database and migrate additively.
