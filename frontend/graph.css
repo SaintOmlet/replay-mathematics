@@ -15,6 +15,14 @@
 }
 
 .mathlab__name { font-size: .875rem; font-weight: 650; }
+.mathlab__viewport { display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:9px 12px; border-bottom:1px solid var(--line,#d9dbd4); min-width:0; }
+.mathlab__viewport-button { min-height:38px; min-width:38px; padding:5px 10px; border:1px solid var(--line,#d9dbd4); border-radius:4px; background:var(--surface,#fff); color:var(--ink,#252725); cursor:pointer; font:inherit; font-size:13px; }
+.mathlab__viewport-button:hover { background:var(--soft,#f3f3ef); }
+.mathlab__viewport-button:focus-visible,.mathlab__plot:focus-visible { outline:2px solid var(--focus,#315d78); outline-offset:2px; }
+.mathlab__viewport-status { flex-basis:100%; font-size:12px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.mathlab__viewport-help { flex-basis:100%; font-size:12px; line-height:1.45; margin:0; color:var(--muted,#627082); }
+.mathlab__plot[data-viewport-interactive] { touch-action:none; cursor:grab; }
+.mathlab__plot[data-viewport-interactive]:active { cursor:grabbing; }
 .mathlab__legend { display: flex; flex-wrap: wrap; gap: 4px 14px; }
 .mathlab__tag {
   display: flex;

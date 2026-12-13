@@ -45,3 +45,18 @@ Object.entries({xQ:'0',yQ:'0',xR:'0',yR:'0',angle:'∅',arc:'undefined'}).forEac
 const invalid=mount({...spec,source:{...spec.source,A:['NaN','0']}});assert(invalid.host.textContent.includes('Не удалось'));
 [first,zero,invalid].forEach(widget=>widget.dispose());
 console.log('vector geometry widget: source arrows, full own transfers, minor/reflex arcs, no automatic angle, zero vectors, exact drafts, reset and expiry passed');
+const operationsSpec={kind:'vector_geometry',mode:'operations',scalar:'-1/2',source:{A:['0','0'],B:['2','-1'],C:['1','2'],D:['-2','6'],O:['5','-2']},fields:['xSum','ySum','xScaled','yScaled','xDifference','yDifference','xS','yS','xT','yT','xW','yW'].map(number)};
+const operations=mount(operationsSpec);assert(Object.values(JSON.parse(operations.answer.value)).every(value=>value===''));assert.equal(nodes(operations,'data-vector-endpoint').length,0);assert(operations.host.textContent.includes('OS,OT,OW'));
+for(const [key,value] of Object.entries({xSum:'-1',ySum:'3',xScaled:'-1',yScaled:'1/2',xDifference:'5',yDifference:'-5'}))operations.change(key,value);
+assert.equal(nodes(operations,'data-vector-endpoint').length,0,'Typed components must not fill or compute the three own arrow endpoints');
+for(const [key,value] of Object.entries({xS:'4',yS:'1',xT:'4',yT:'-3/2',xW:'10',yW:'-7'}))operations.change(key,value);
+assert.equal(nodes(operations,'data-vector-student').length,3);assert.equal(nodes(operations,'data-vector-endpoint').length,3);assert.equal(nodes(operations,'data-vector-angle').length,0);
+const sumPoint=nodes(operations,'data-vector-endpoint').find(node=>attr(node,'data-vector-endpoint')==='S');const position=[attr(sumPoint,'cx'),attr(sumPoint,'cy')];
+operations.change('xSum','99');const sameSum=nodes(operations,'data-vector-endpoint').find(node=>attr(node,'data-vector-endpoint')==='S');assert.deepEqual([attr(sameSum,'cx'),attr(sameSum,'cy')],position,'Component error is preserved without repairing or moving the independently authored endpoint');assert.equal(JSON.parse(operations.answer.value).xSum,'99');
+const operationsDraft=operations.answer.value,operationsRestored=mount(operationsSpec,operationsDraft);assert.equal(operationsRestored.answer.value,operationsDraft);assert.equal(nodes(operationsRestored,'data-vector-student').length,3);
+operationsRestored.fieldset.disabled=true;operationsRestored.change('xS','999');operationsRestored.reset();assert.equal(operationsRestored.answer.value,operationsDraft);operationsRestored.fieldset.disabled=false;operationsRestored.dispose();operationsRestored.change('xS','888');assert.equal(operationsRestored.answer.value,operationsDraft);
+const basisSpec={kind:'vector_geometry',mode:'basis',source:{A:['0','0'],B:['2','1'],C:['3','0'],D:['2','3'],E:['-2','1'],F:['3','0'],O:['1','1']},fields:['lambda','mu'].map(number)};
+const basis=mount(basisSpec);assert.deepEqual(JSON.parse(basis.answer.value),{lambda:'',mu:''});assert.equal(nodes(basis,'data-vector-source').length,3);assert.equal(nodes(basis,'data-vector-endpoint').length,0);assert(basis.host.textContent.includes('САМИ два коэффициента'));
+basis.change('lambda','2');basis.change('mu','-1');assert.deepEqual(JSON.parse(basis.answer.value),{lambda:'2',mu:'-1'});assert.equal(nodes(basis,'data-vector-source').length,3);assert.equal(nodes(basis,'data-vector-student').length,0);
+operations.reset();assert.equal(nodes(operations,'data-vector-endpoint').length,0);assert(Object.values(JSON.parse(operations.answer.value)).every(value=>value===''));[operations,basis].forEach(widget=>widget.dispose());
+console.log('vector actions widget: all three own results, independent raw components/endpoints, full basis pair, source w, no prefill, drafts, reset and expiry passed');

@@ -225,6 +225,28 @@ def explain(question, outcome):
         return None
     try:
         kind = response.get("kind")
+        if kind in ('trig_properties', 'trig_derivation', 'unit_circle', 'regular_polygon', 'triangle_metrics', 'right_triangle'):
+            # Compare each submitted component in an otherwise correct response.
+            # Reuse semantic grading, so equivalent phases and radicals are not
+            # reported as different merely because their strings differ.
+            actual = json.loads(raw)
+            expected = json.loads(question['answer'])
+            if not isinstance(actual, dict) or set(actual) != set(expected):
+                return None
+            wrong = []
+            for field in response['fields']:
+                key = field['key']
+                probe = {**expected, key: actual[key]}
+                if not grading.structured_matches(json.dumps(probe, ensure_ascii=False), response, question['answer']):
+                    label=field['label']
+                    if kind=='trig_derivation' and field.get('kind')=='choice':
+                        label+=' '+key.removeprefix('rule')
+                    wrong.append(label)
+            if wrong:
+                tip = (' Проверь единицы π, минимальный шаг, повторение промежутков и исключение полюсов.'
+                       if kind == 'trig_properties' else '')
+                return 'Проверь поля: ' + '; '.join(wrong) + '.' + tip
+            return None
         if kind == "function":
             return _function_difference(raw, question, response)
         if kind == "graph":

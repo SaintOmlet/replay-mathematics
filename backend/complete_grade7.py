@@ -55,9 +55,11 @@ def task(prompt, answer, hint1, hint2, *steps, response=None):
     return result
 
 
-def expression(prompt, answer, hint1, hint2, *steps, form="expanded", variables=("x",)):
+def expression(prompt, answer, hint1, hint2, *steps, form="expanded", variables=("x",), polynomial_only=False, original_excluded=None):
     return task(prompt, answer, hint1, hint2, *steps,
-                response={"kind": "expression", "variables": list(variables), "form": form})
+                response={"kind": "expression", "variables": list(variables), "form": form,
+                          **({"polynomialOnly": True} if polynomial_only or form in ("expanded", "factored") else {}),
+                          **({"originalExcluded":list(map(str,original_excluded))} if original_excluded is not None else {})})
 
 
 def pair(prompt, a, b, hint1, hint2, *steps, parts=("Первая величина", "Вторая величина")):
@@ -216,7 +218,7 @@ def monomial_product(i,j):
                       "Числовые коэффициенты и степени разных переменных преобразуют отдельно.",
                       "Коэффициенты перемножь, у одинаковых переменных сложи показатели.",
                       f"Коэффициент {a}·{b}={a*b}. Показатель x равен {p}+2, показатель y равен 1+{q}.",
-                      f"Получаем {a*b}x^{p+2}y^{q+1}.",form="monomial",variables=("x","y"))
+                      f"Получаем {a*b}x^{p+2}y^{q+1}.",form="monomial",variables=("x","y"),polynomial_only=True)
 
 
 def monomial_quotient(i,j):
@@ -387,21 +389,21 @@ def rational_add(i,j):
     a,b=i+2,j+3
     return expression(f"Сложите {a}/x+{b}/(x+1) при x≠0,−1. Запишите полную дробь с раскрытым числителем.",
                       f"({a+b}*x+{a})/(x*(x+1))", "Общий знаменатель x(x+1).", "Первый числитель умножь на x+1, второй — на x, затем сложи.",
-                      f"Числитель {a}(x+1)+{b}x=({a+b})x+{a}.",f"Получаем ({a+b}x+{a})/[x(x+1)]. Исходные исключения сохраняются.",form="any")
+                      f"Числитель {a}(x+1)+{b}x=({a+b})x+{a}.",f"Получаем ({a+b}x+{a})/[x(x+1)]. Исходные исключения сохраняются.",form="any",original_excluded=(0,-1))
 
 
 def rational_multiply(i,j):
     a,b=i+2,j+3
     return expression(f"Вычислите ({a}x/(x+{b}))·((x+{b})²/({b}x²)) при x≠0,−{b}.",
                       f"{a}*(x+{b})/({b}*x)", "Разложи квадрат скобки на два одинаковых множителя.","Сокращай только общие множители числителя и знаменателя.",
-                      f"Один x и один множитель x+{b} сокращаются.",f"Остаётся {a}(x+{b})/({b}x); значения x=0 и x=−{b} по-прежнему запрещены.",form="any")
+                      f"Один x и один множитель x+{b} сокращаются.",f"Остаётся {a}(x+{b})/({b}x); значения x=0 и x=−{b} по-прежнему запрещены.",form="any",original_excluded=(0,-b))
 
 
 def rational_divide(i,j):
     a,b=i+2,j+3
     return expression(f"Выполните деление ({a}/(x−{b})) : ({b}/(x+{a})) при x≠{b},−{a}.",
                       f"{a}*(x+{a})/({b}*(x-{b}))", "Деление на ненулевую дробь заменяется умножением на обратную.","Переверни только вторую дробь и перемножь числители и знаменатели.",
-                      f"Получаем [{a}/(x−{b})]·[(x+{a})/{b}].",f"Ответ {a}(x+{a})/[{b}(x−{b})] с указанными исходными ограничениями.",form="any")
+                      f"Получаем [{a}/(x−{b})]·[(x+{a})/{b}].",f"Ответ {a}(x+{a})/[{b}(x−{b})] с указанными исходными ограничениями.",form="any",original_excluded=(b,-a))
 
 
 add("rational-operations", "Полные действия с алгебраическими дробями", "Многочлены",

@@ -68,7 +68,7 @@
     if(!container||!answer)return ()=>{};
     const wrapper=document.createElement('section');wrapper.className='geometry-question';draw(wrapper,spec.geometryDiagram);
     const form=document.createElement('div');wrapper.append(form);container.replaceChildren(wrapper);
-    return window.ReplayFunctionExercise?.mount(form,{...spec,kind:'function'},answer)||(()=>{});
+    return window.ReplayFunctionExercise?.mount(form,spec,answer)||(()=>{});
   }
   window.ReplayGeometryQuestion={mount,draw};
 })();

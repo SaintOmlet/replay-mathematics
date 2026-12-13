@@ -48,6 +48,16 @@ assert.equal(evaluate("restoreDraft(session)"), "");
 assert.match(evaluate("answerFields({response:{kind:'pair'}},'ru')"), /2;3/);
 assert.match(evaluate("answerFields({response:{kind:'interval'}},'ru')"), /\(2;5\]/);
 assert.match(evaluate("answerFields({response:{kind:'fraction'}},'ru')"), /точную несократимую дробь/);
+assert.match(evaluate("answerFields({answerPrefix:'y =',response:{kind:'expression'}},'ru')"), /<label for="answer">y =<\/label>/);
+assert.match(evaluate("answerFields({answerPrefix:'<img>',response:{kind:'number'}},'ru')"), /&lt;img&gt;/);
+const displayedGivens=evaluate("taskGivens({givens:[{label:'Дано <A>',text:'x>0'},{label:'Точки',text:'P(0;2/3), Q(-3/2;10/3)'}]})");
+assert.match(displayedGivens,/class="task-givens"/);assert.match(displayedGivens,/Дано &lt;A&gt;/);assert.match(displayedGivens,/Q\(-3\/2;10\/3\)/);
+assert.equal(evaluate("taskGivens({givens:[null,{}, {label:4,text:'not valid'}]})"),'');
+const systemMarkup=evaluate("taskGivens({system:['(x+3)²+(y−2)²=3','(x+3)(y−2)=2']})");
+assert.match(systemMarkup,/Система уравнений/);assert.match(systemMarkup,/\(x\+3\)²\+\(y−2\)²=3/);assert.match(systemMarkup,/\(x\+3\)\(y−2\)=2/);
+const fullCondition=evaluate("taskInputHelp({topic:'example',response:{kind:'area_dissection'},fullPrompt:'Original given: a>0',inputHelp:['syntax']})");
+assert.match(fullCondition,/Полное условие и правила/);assert.match(fullCondition,/Original given: a>0/);assert.doesNotMatch(fullCondition,/<details[^>]*\sopen/,'Full original condition starts collapsed');
+assert.equal(evaluate("taskInputHelp({response:{kind:'graph'},inputHelp:['Repeated graph instruction']})"),'','Graph already has one local help disclosure');
 assert.match(evaluate("answerFields({response:{kind:'sequence',parts:['First','Second']}},'ru')"), /c,a,b/);
 const sequence = evaluate("answerFields({response:{kind:'sequence',options:[{value:'c',label:'Провести окружность из A'},{value:'a',label:'Выбрать одинаковый радиус'},{value:'b',label:'Соединить точки пересечения'}]}},'ru')");
 assert.match(sequence, /<strong>c\.<\/strong> Провести окружность из A/);
@@ -57,6 +67,28 @@ assert.doesNotMatch(sequence, /type="radio"/, "An ordering task must not become 
 assert.match(evaluate("answerFields({response:{kind:'choice',options:[{value:'s1',label:'One'}]}},'ru')"), /value="s1"/);
 assert.match(evaluate("answerFields({options:['1/3','1/2']},'en')"), /value="1\/3"/);
 assert.match(evaluate("answerFields({response:{kind:'function'}},'ru')"), /type="hidden".*id="answer".*id="graph-answer"/);
+
+// Specialized proof/construction editors keep priority over source diagrams.
+for (const name of ['ReplayGeometryProof','ReplayGeometryQuestion','ReplayObservationsExercise','ReplayFunctionExercise','ReplayUnitCircle','ReplayPolygonDraw'])
+  context.window[name] = {name};
+assert.equal(evaluate("editorFor({kind:'geometry_proof',geometryDiagram:{}}).name"),'ReplayGeometryProof');
+assert.equal(evaluate("editorFor({kind:'unit_circle',geometryDiagram:{}}).name"),'ReplayUnitCircle');
+assert.equal(evaluate("editorFor({kind:'function',geometryDiagram:{}}).name"),'ReplayGeometryQuestion');
+assert.equal(evaluate("editorFor({kind:'function',statisticsDiagram:{}}).name"),'ReplayObservationsExercise');
+assert.equal(evaluate("editorFor({kind:'function'}).name"),'ReplayFunctionExercise');
+assert.equal(evaluate("editorFor({kind:'polygon_draw'}).name"),'ReplayPolygonDraw');
+assert.equal(evaluate("hasEditor('__proto__')"),false);
+context.window.ReplayAnswerComposer={supports: response=>['pair','interval_set','sequence'].includes(response?.kind)};
+for(const kind of ['pair','interval_set','sequence']) {
+  assert.equal(evaluate(`hasEditor('${kind}')`),true);
+  assert.equal(evaluate(`editorFor({kind:'${kind}'})`),context.window.ReplayAnswerComposer);
+  assert.match(evaluate(`answerFields({response:{kind:'${kind}'}},'ru')`),/type="hidden".*id="answer".*id="graph-answer"/);
+}
+assert.equal(evaluate("editorFor({kind:'geometry_proof'})").name,'ReplayGeometryProof');
+delete context.window.ReplayAnswerComposer;
+assert.equal(evaluate("editorFor({kind:'unknown'})"),undefined);
+for (const kind of ['graph','function','geometry_proof','polygon_draw','vector_proof','triangle_centers','layoff_construction','trig_identity'])
+  assert.match(evaluate(`answerFields({response:{kind:${JSON.stringify(kind)}}},'ru')`),/type="hidden"/);
 
 async function checkSubmissionAndExpiry() {
   const events = {};
@@ -106,6 +138,16 @@ async function checkSubmissionAndExpiry() {
   const settle = () => new Promise(resolve => setImmediate(resolve));
   evaluate("session={id:'submit-session',mode:'practice',lang:'ru',index:0,total:1,question:{id:'linear:2',title:'Линейное уравнение',prompt:'Find x'},hints:[]}");
   evaluate("renderQuestion(session)");
+  const authoredProof=JSON.stringify({steps:Array.from({length:12},()=>({rule:'copy',refs:['g1'],claim:'len(A,B)=len(C,D)',weights:[]})),final:['s12']});
+  assert(authoredProof.length>500);
+  context.authoredProof=authoredProof;
+  evaluate("saveDraft(session,authoredProof)");
+  assert.equal(evaluate("restoreDraft(session)"),authoredProof,"A long structured proof survives the app-level draft boundary");
+  evaluate("saveDraft(session,'x'.repeat(8192))");
+  assert.equal(evaluate("restoreDraft(session).length"),8192,"The largest supported editor answer can be restored");
+  evaluate("saveDraft(session,'x'.repeat(8193))");
+  assert.equal(evaluate("restoreDraft(session)"),'',"Oversized drafts are discarded without mounting an unbounded answer");
+  evaluate("saveDraft(session,'3/4')");
   input.value="3/4";
   events.input();
   response = { ok: false, data: { error: "Ошибка формата" } };

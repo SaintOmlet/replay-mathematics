@@ -93,7 +93,7 @@
     },
   };
 
-  function createPlot(canvas, ctx) {
+  function createPlot(canvas, ctx, viewOverride = null) {
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
     const ratio = Math.min(window.devicePixelRatio || 1, 3);
@@ -156,6 +156,7 @@
 
     return {
       axes(x, y, sameScale = false, viewport = null) {
+        viewport = viewOverride || viewport;
         bounds = viewport ? {x:[viewport.xmin,viewport.xmax],y:[viewport.ymin,viewport.ymax]} : { x: range(x, 5), y: range(y, 4) };
         if (sameScale) {
           const unit = Math.min((box.right - box.left) / (bounds.x[1] - bounds.x[0]),
@@ -171,6 +172,7 @@
         grid(step(bounds.y[1] - bounds.y[0], Math.max(3, height / 32)), bounds.y, false);
         return bounds.x;
       },
+      getBounds() { return bounds ? {xmin:bounds.x[0],xmax:bounds.x[1],ymin:bounds.y[0],ymax:bounds.y[1]} : null; },
       screen(x,y) { return [px(x),py(y)]; },
       coordinates(x,y) {
         return [bounds.x[0]+(x-box.left)/(box.right-box.left)*(bounds.x[1]-bounds.x[0]),
@@ -190,28 +192,34 @@
         });
       },
       point(x, y, color, radius) {
-        ctx.beginPath();
-        ctx.arc(px(x), py(y), radius, 0, 2 * Math.PI);
-        ctx.fillStyle = color;
-        ctx.fill();
-        ctx.lineWidth = 1.6;
-        ctx.strokeStyle = '#fff';
-        ctx.stroke();
+        clip(()=>{
+          ctx.beginPath();
+          ctx.arc(px(x), py(y), radius, 0, 2 * Math.PI);
+          ctx.fillStyle = color;
+          ctx.fill();
+          ctx.lineWidth = 1.6;
+          ctx.strokeStyle = '#fff';
+          ctx.stroke();
+        });
       },
       polygon(points, stroke, fill) {
-        toPixelPath(points);
-        ctx.closePath();
-        ctx.fillStyle = fill;
-        ctx.fill();
-        ctx.strokeStyle = stroke;
-        ctx.lineWidth = 2.3;
-        ctx.stroke();
+        clip(()=>{
+          toPixelPath(points);
+          ctx.closePath();
+          ctx.fillStyle = fill;
+          ctx.fill();
+          ctx.strokeStyle = stroke;
+          ctx.lineWidth = 2.3;
+          ctx.stroke();
+        });
       },
       path(points, stroke) {
-        toPixelPath(points);
-        ctx.strokeStyle = stroke;
-        ctx.lineWidth = 1.6;
-        ctx.stroke();
+        clip(()=>{
+          toPixelPath(points);
+          ctx.strokeStyle = stroke;
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+        });
       },
     };
   }
@@ -221,6 +229,98 @@
     el.className = 'mathlab__' + className;
     if (text !== undefined) el.textContent = text;
     return el;
+  }
+
+  function mountViewport(canvas, {getPlot, redraw, container=canvas.parentNode, canStart=()=>true}={}) {
+    const toolbar=tagged('div','viewport');
+    toolbar.setAttribute('role','group');toolbar.setAttribute('aria-label','Перемещение и масштаб графика');
+    const status=tagged('output','viewport-status');
+    status.setAttribute('aria-label','Видимые координаты');
+    const help=tagged('p','viewport-help','Перетаскивай свободное место графика. Масштаб меняется кнопками, щипком или колесом выбранного графика. Стрелки на клавиатуре двигают окно.');
+    const listeners=[],pointers=new Map();
+    let view=null,disposed=false,gesture=null;
+    const listen=(node,type,fn,options)=>{node.addEventListener(type,fn,options);listeners.push(()=>node.removeEventListener?.(type,fn,options));};
+    const copy=b=>b?{xmin:b.xmin,xmax:b.xmax,ymin:b.ymin,ymax:b.ymax}:null;
+    const valid=b=>b&&Object.values(b).every(Number.isFinite)&&b.xmax>b.xmin&&b.ymax>b.ymin;
+    const read=()=>copy(getPlot?.()?.getBounds?.()||view);
+    const bounded=b=>{
+      if(!valid(b))return null;
+      const result={};
+      for(const axis of ['x','y']){
+        const middle=(b[axis+'min']+b[axis+'max'])/2;
+        const span=Math.max(.01,Math.min(1000000,b[axis+'max']-b[axis+'min']));
+        const center=Math.max(-1000000+span/2,Math.min(1000000-span/2,middle));
+        result[axis+'min']=center-span/2;result[axis+'max']=center+span/2;
+      }return result;
+    };
+    function set(next){if(disposed)return;const safe=bounded(next);if(safe){view=safe;redraw?.();}}
+    function shift(dx,dy){
+      const b=view?copy(view):read();if(!b)return;
+      const x=(b.xmax-b.xmin)*dx,y=(b.ymax-b.ymin)*dy;
+      set({xmin:b.xmin+x,xmax:b.xmax+x,ymin:b.ymin+y,ymax:b.ymax+y});
+    }
+    function zoom(factor,anchor){
+      const b=view?copy(view):read();if(!b)return;
+      const [x,y]=anchor||[(b.xmin+b.xmax)/2,(b.ymin+b.ymax)/2];
+      set({xmin:x+(b.xmin-x)*factor,xmax:x+(b.xmax-x)*factor,ymin:y+(b.ymin-y)*factor,ymax:y+(b.ymax-y)*factor});
+    }
+    function fit(){if(!disposed){view=null;redraw?.();}}
+    const add=(text,title,action,id)=>{
+      const node=tagged('button','viewport-button',text);node.type='button';node.setAttribute('aria-label',title);
+      node.setAttribute('data-viewport-action',id);listen(node,'click',()=>{if(!disposed&&canStart())action();});toolbar.append(node);
+    };
+    add('−','Отдалить график',()=>zoom(1.5),'out');
+    add('+','Приблизить график',()=>zoom(1/1.5),'in');
+    add('←','Сдвинуть окно влево',()=>shift(-.25,0),'left');
+    add('→','Сдвинуть окно вправо',()=>shift(.25,0),'right');
+    add('↑','Сдвинуть окно вверх',()=>shift(0,.25),'up');
+    add('↓','Сдвинуть окно вниз',()=>shift(0,-.25),'down');
+    add('−50…50','Показать от −50 до 50 по обеим осям',()=>set({xmin:-50,xmax:50,ymin:-50,ymax:50}),'fifty');
+    add('По задаче','Вернуть исходный вид графика',fit,'fit');
+    toolbar.append(status,window.ReplayInputHelp?.prepare(help,'',{title:'Управление графиком'})||help);
+    if(container?.insertBefore)container.insertBefore(toolbar,canvas.nextSibling);
+    else container?.append(toolbar);
+    canvas.setAttribute('tabindex','0');canvas.setAttribute('data-viewport-interactive','');
+    const oldTouchAction=canvas.style?.touchAction;
+    if(canvas.style)canvas.style.touchAction='none';
+    const position=event=>{const rect=canvas.getBoundingClientRect();return [event.clientX-rect.left,event.clientY-rect.top];};
+    function begin(){
+      const plot=getPlot?.(),bounds=plot?.getBounds?.();if(!valid(bounds)||!plot.coordinates){gesture=null;return;}
+      const values=[...pointers.values()],center=values.length>1?[(values[0][0]+values[1][0])/2,(values[0][1]+values[1][1])/2]:values[0];
+      gesture={plot,bounds:copy(bounds),center,anchor:plot.coordinates(...center),distance:values.length>1?Math.hypot(values[1][0]-values[0][0],values[1][1]-values[0][1]):null};
+    }
+    listen(canvas,'pointerdown',event=>{
+      if(disposed||event.defaultPrevented||event.button>0||!canStart(event)||!getPlot?.()?.getBounds?.())return;
+      pointers.set(event.pointerId,position(event));canvas.setPointerCapture?.(event.pointerId);canvas.focus?.({preventScroll:true});
+      event.preventDefault();begin();
+    });
+    listen(canvas,'pointermove',event=>{
+      if(disposed||!pointers.has(event.pointerId)||!gesture||!canStart(event))return;
+      pointers.set(event.pointerId,position(event));const values=[...pointers.values()];
+      const center=values.length>1?[(values[0][0]+values[1][0])/2,(values[0][1]+values[1][1])/2]:values[0];
+      const current=gesture.plot.coordinates(...center),factor=values.length>1&&gesture.distance>8?gesture.distance/Math.max(8,Math.hypot(values[1][0]-values[0][0],values[1][1]-values[0][1])):1;
+      const [x,y]=gesture.anchor,b=gesture.bounds,dx=(x-current[0])*factor,dy=(y-current[1])*factor;
+      set({xmin:x+(b.xmin-x)*factor+dx,xmax:x+(b.xmax-x)*factor+dx,ymin:y+(b.ymin-y)*factor+dy,ymax:y+(b.ymax-y)*factor+dy});
+      event.preventDefault();
+    });
+    const release=event=>{pointers.delete(event.pointerId);gesture=null;if(pointers.size)begin();};
+    for(const type of ['pointerup','pointercancel','lostpointercapture'])listen(canvas,type,release);
+    listen(canvas,'wheel',event=>{
+      if(disposed||!canStart(event)||!Number.isFinite(event.deltaY)||event.deltaY===0||(!event.ctrlKey&&document.activeElement!==canvas))return;
+      const plot=getPlot?.();if(!plot?.getBounds?.())return;
+      const anchor=plot.coordinates(...position(event));event.preventDefault();zoom(event.deltaY>0?1.2:1/1.2,anchor);
+    },{passive:false});
+    listen(canvas,'keydown',event=>{
+      if(disposed||!canStart(event)||document.activeElement!==canvas||event.altKey||event.ctrlKey||event.metaKey)return;
+      const actions={ArrowLeft:()=>shift(-.15,0),ArrowRight:()=>shift(.15,0),ArrowUp:()=>shift(0,.15),ArrowDown:()=>shift(0,-.15),
+        '+':()=>zoom(1/1.5),'=':()=>zoom(1/1.5),'-':()=>zoom(1.5),'0':fit};
+      if(actions[event.key]){event.preventDefault();actions[event.key]();}
+    });
+    return {
+      view:()=>copy(view),isInteracting:()=>pointers.size>0,
+      refresh(){const b=read();if(b)status.textContent='x: '+fmt(b.xmin)+'…'+fmt(b.xmax)+' · y: '+fmt(b.ymin)+'…'+fmt(b.ymax);},
+      destroy(){if(disposed)return;disposed=true;listeners.forEach(fn=>fn());pointers.clear();gesture=null;if(canvas.style)canvas.style.touchAction=oldTouchAction||'';}
+    };
   }
 
   function mount(element, graph) {
@@ -258,7 +358,8 @@
       return undefined;
     }
     const state = {};
-    let frame = 0;
+    let frame = 0,disposed=false;
+    let plot=null,navigation=null;
 
     function updateCoordinates(view) {
       description.textContent = view.legend.join('; ') + '. ' + view.result;
@@ -295,17 +396,22 @@
     }
 
     function update() {
-      if (frame) return;
+      if (frame||disposed) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
         if (canvas.clientWidth < 75 || canvas.clientHeight < 50) return;
-        const view = model.draw(state, createPlot(canvas, ctx));
+        ctx.clearRect(0,0,canvas.width,canvas.height);
+        plot=createPlot(canvas, ctx,navigation?.view());
+        const view = model.draw(state, plot);
+        navigation?.refresh();
         view.legend.forEach((label, index) => { tags[index].textContent = label; });
         if (result.textContent !== view.result) result.textContent = view.result;
         canvas.setAttribute('aria-label', model.title + '. ' + view.legend.join('; ') + '. ' + view.result);
         updateCoordinates(view);
       });
     }
+
+    navigation=mountViewport(canvas,{getPlot:()=>plot,redraw:update,container:card});
 
     for (const [key, label, fallback, min, max, step] of model.controls) {
       const initial = typeof graph[key] === 'number' && Number.isFinite(graph[key]) ? graph[key] : fallback;
@@ -334,7 +440,10 @@
       else update();
     });
     function dispose() {
+      if(disposed)return;
+      disposed=true;
       resize.disconnect();
+      navigation?.destroy();
       if (frame) cancelAnimationFrame(frame);
       frame = 0;
     }
@@ -343,5 +452,5 @@
     return dispose;
   }
 
-  window.MathLab = { mount, createPlot };
+  window.MathLab = { mount, createPlot, mountViewport };
 })();

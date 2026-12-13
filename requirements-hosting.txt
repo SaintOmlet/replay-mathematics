@@ -1,0 +1,2 @@
+# Local Start.bat does not need this dependency.
+waitress==3.0.2

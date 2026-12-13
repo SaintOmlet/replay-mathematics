@@ -241,7 +241,7 @@ def binomial_expansion(i,j):
         (start,
          "Коэффициенты при возрастающих степенях x: "+", ".join(n(coefficients[k]) for k in range(degree+1))+".",
          f"Собираем все ненулевые члены: {result}. Проверка при x=1 даёт ({a}+({b}))^{degree}={n(Q(a+b)**degree)}."),
-        {"kind":"expression","variables":["x"],"form":"expanded"})
+        {"kind":"expression","variables":["x"],"form":"expanded","polynomialOnly":True})
 
 
 def binomial_term_properties(i,j):

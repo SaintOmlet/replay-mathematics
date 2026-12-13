@@ -8,6 +8,7 @@ import sqlite3
 import time
 import uuid
 import threading
+from collections import OrderedDict
 from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -19,7 +20,7 @@ from .diagnostics import explain, graph_description
 
 
 TEST_SECONDS = 240
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 3
 TEST_DURATIONS = {60, 120, TEST_SECONDS, 360}
 
 
@@ -41,13 +42,18 @@ def timestamp():
 
 
 class StudyStore:
-    def __init__(self, data_dir, clock=time.time):
+    def __init__(self, data_dir, clock=time.time, max_bytes=None):
         data_dir = Path(data_dir)
         data_dir.mkdir(parents=True, exist_ok=True)
         self.path = data_dir / "study.sqlite3"
         self.clock = clock
+        if max_bytes is not None and (type(max_bytes) is not int or max_bytes < 65536):
+            raise ValueError("Storage limit must be at least 65536 bytes")
+        self.max_bytes = max_bytes
+        self.owner_id = "local"
         self._progress_cache = None
         self._cache_lock = threading.RLock()
+        self._owners = OrderedDict()
         with self.transaction() as conn:
             version = conn.execute("PRAGMA user_version").fetchone()[0]
             if version > SCHEMA_VERSION:
@@ -61,22 +67,72 @@ class StudyStore:
                 )
                 """
             )
-            if version == 0:
-                conn.execute("""
-                    CREATE TABLE IF NOT EXISTS completed_lessons (
-                        topic_id TEXT PRIMARY KEY NOT NULL,
-                        completed_at TEXT NOT NULL
-                    )
-                """)
-                conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(sessions)")}
+            if "owner_id" not in columns:
+                conn.execute("ALTER TABLE sessions ADD COLUMN owner_id TEXT NOT NULL DEFAULT 'local'")
+            conn.execute("CREATE INDEX IF NOT EXISTS sessions_owner_order ON sessions(owner_id, ordinal)")
+            conn.execute("""CREATE TABLE IF NOT EXISTS completed_lessons (
+                topic_id TEXT PRIMARY KEY NOT NULL, completed_at TEXT NOT NULL)""")
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(completed_lessons)")}
+            if "owner_id" not in columns:
+                conn.execute("ALTER TABLE completed_lessons RENAME TO completed_lessons_legacy")
+                conn.execute("""CREATE TABLE completed_lessons (
+                    owner_id TEXT NOT NULL, topic_id TEXT NOT NULL, completed_at TEXT NOT NULL,
+                    PRIMARY KEY(owner_id, topic_id))""")
+                conn.execute("""INSERT INTO completed_lessons(owner_id,topic_id,completed_at)
+                    SELECT 'local',topic_id,completed_at FROM completed_lessons_legacy""")
+                conn.execute("DROP TABLE completed_lessons_legacy")
+            conn.execute("""CREATE TABLE IF NOT EXISTS browser_identities (
+                token_hash TEXT PRIMARY KEY NOT NULL, owner_id TEXT UNIQUE NOT NULL,
+                created_at REAL NOT NULL, expires_at REAL NOT NULL)""")
+            conn.execute("""CREATE TABLE IF NOT EXISTS accounts (
+                id TEXT PRIMARY KEY NOT NULL, username TEXT UNIQUE NOT NULL,
+                password_hash TEXT NOT NULL, recovery_hash TEXT NOT NULL,
+                created_at REAL NOT NULL, password_changed_at REAL NOT NULL)""")
+            conn.execute("""CREATE TABLE IF NOT EXISTS auth_sessions (
+                token_hash TEXT PRIMARY KEY NOT NULL, account_id TEXT NOT NULL,
+                created_at REAL NOT NULL, expires_at REAL NOT NULL,
+                FOREIGN KEY(account_id) REFERENCES accounts(id))""")
+            conn.execute("CREATE INDEX IF NOT EXISTS auth_sessions_account ON auth_sessions(account_id, created_at)")
+            conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+
+    def for_owner(self, owner_id):
+        """An owner is supplied by the authenticated transport, never a payload."""
+        if not isinstance(owner_id, str) or not re.fullmatch(r"[a-f0-9]{32}", owner_id):
+            raise ValueError("Invalid browser identity")
+        with self._cache_lock:
+            if owner_id not in self._owners:
+                scoped = object.__new__(StudyStore)
+                scoped.path, scoped.clock, scoped.owner_id = self.path, self.clock, owner_id
+                scoped.max_bytes = self.max_bytes
+                scoped._progress_cache = None
+                scoped._cache_lock = threading.RLock()
+                self._owners[owner_id] = scoped
+                if len(self._owners) > 128:
+                    self._owners.popitem(last=False)
+            self._owners.move_to_end(owner_id)
+            return self._owners[owner_id]
 
     @contextmanager
     def transaction(self, write=True):
-        conn = sqlite3.connect(self.path)
+        conn = sqlite3.connect(self.path, timeout=10)
         try:
+            if write and self.max_bytes is not None:
+                page_size = conn.execute("PRAGMA page_size").fetchone()[0]
+                pages = self.max_bytes // page_size
+                if conn.execute("PRAGMA page_count").fetchone()[0] > pages:
+                    raise ApiError(507, "Хранилище сервиса заполнено. Новые записи временно недоступны.")
+                conn.execute("PRAGMA max_page_count = " + str(pages))
             conn.execute("BEGIN IMMEDIATE" if write else "BEGIN")
             yield conn
             conn.commit()
+        except sqlite3.OperationalError as error:
+            conn.rollback()
+            if "database or disk is full" in str(error).lower():
+                raise ApiError(507, "Хранилище сервиса заполнено. Новые записи временно недоступны.") from None
+            if "database is locked" in str(error).lower():
+                raise ApiError(503, "История сейчас сохраняется. Повтори действие немного позже.") from None
+            raise
         except BaseException:
             conn.rollback()
             raise
@@ -84,15 +140,20 @@ class StudyStore:
             conn.close()
 
     @staticmethod
-    def load_all(conn):
-        rows = conn.execute("SELECT body FROM sessions ORDER BY ordinal DESC")
+    def load_all(conn, owner_id="local"):
+        if "owner_id" not in {row[1] for row in conn.execute("PRAGMA table_info(sessions)")}:
+            # Read-only backups of pre-migration local databases remain readable.
+            # They never acquire a hosted owner implicitly.
+            return [json.loads(row[0]) for row in conn.execute("SELECT body FROM sessions ORDER BY ordinal DESC")] if owner_id == "local" else []
+        rows = conn.execute("SELECT body FROM sessions WHERE owner_id = ? ORDER BY ordinal DESC", (owner_id,))
         return [json.loads(row[0]) for row in rows]
 
     def save(self, conn, session):
         conn.execute(
-            """INSERT INTO sessions (id, body) VALUES (?, ?)
-               ON CONFLICT(id) DO UPDATE SET body = excluded.body""",
-            (session["id"], json.dumps(session, ensure_ascii=False)),
+            """INSERT INTO sessions (id, body, owner_id) VALUES (?, ?, ?)
+               ON CONFLICT(id) DO UPDATE SET body = excluded.body
+               WHERE sessions.owner_id = excluded.owner_id""",
+            (session["id"], json.dumps(session, ensure_ascii=False), self.owner_id),
         )
         with self._cache_lock:
             self._progress_cache = None
@@ -105,14 +166,14 @@ class StudyStore:
         if topic_id not in TOPIC_BY_ID:
             raise ApiError(404, "Тема не найдена.")
         with self.transaction(write=False) as conn:
-            row = conn.execute("SELECT completed_at FROM completed_lessons WHERE topic_id = ?", (topic_id,)).fetchone()
+            row = conn.execute("SELECT completed_at FROM completed_lessons WHERE topic_id = ? AND owner_id = ?", (topic_id, self.owner_id)).fetchone()
         return {**lesson(topic_id), "completed": row is not None}
 
     def complete_lesson(self, topic_id):
         if topic_id not in TOPIC_BY_ID:
             raise ApiError(404, "Тема не найдена.")
         with self.transaction() as conn:
-            conn.execute("INSERT OR IGNORE INTO completed_lessons VALUES (?, ?)", (topic_id, timestamp()))
+            conn.execute("INSERT OR IGNORE INTO completed_lessons(owner_id,topic_id,completed_at) VALUES (?, ?, ?)", (self.owner_id, topic_id, timestamp()))
             with self._cache_lock:
                 self._progress_cache = None
         return {"completed": True}
@@ -157,7 +218,9 @@ class StudyStore:
         if lang == "en" and any(not TOPIC_BY_ID[topic]["satReady"] for topic in topics):
             raise ApiError(400, "В SAT Math доступны только англоязычные темы.")
         with self.transaction() as conn:
-            history = self.load_all(conn)
+            history = self.load_all(conn, self.owner_id)
+            if self.owner_id != "local" and (len(history) >= 500 or sum(not row["finishedAt"] for row in history) >= 10):
+                raise ApiError(429, "Заверши текущие занятия. Лимит профиля: 10 незавершённых и 500 сохранённых сессий.")
             attempted, missed = self.performance(history)
             selected_history = history
             if source:
@@ -271,8 +334,8 @@ class StudyStore:
         if report is None:
             with closing(sqlite3.connect(self.path)) as conn:
                 conn.execute("BEGIN")
-                history = self.load_all(conn)
-                completed = {row[0] for row in conn.execute("SELECT topic_id FROM completed_lessons")}
+                history = self.load_all(conn, self.owner_id)
+                completed = {row[0] for row in conn.execute("SELECT topic_id FROM completed_lessons WHERE owner_id = ?", (self.owner_id,))}
                 report = summarize(history, completed)
                 with self._cache_lock:
                     if signature == (self.path.stat().st_mtime_ns, self.path.stat().st_size):
@@ -287,7 +350,7 @@ class StudyStore:
 
     def access(self, session_id, action=None, payload=None):
         with self.transaction(write=action is not None) as conn:
-            row = conn.execute("SELECT body FROM sessions WHERE id = ?", (session_id,)).fetchone()
+            row = conn.execute("SELECT body FROM sessions WHERE id = ? AND owner_id = ?", (session_id, self.owner_id)).fetchone()
             if row is None:
                 raise ApiError(404, "Тренировка не найдена.")
             session = json.loads(row[0])
@@ -346,7 +409,7 @@ class StudyStore:
 
     def coach_context(self, session_id, index):
         with self.transaction() as conn:
-            row = conn.execute("SELECT body FROM sessions WHERE id = ?", (session_id,)).fetchone()
+            row = conn.execute("SELECT body FROM sessions WHERE id = ? AND owner_id = ?", (session_id, self.owner_id)).fetchone()
             if row is None:
                 raise ApiError(404, "Тренировка не найдена.")
             session = json.loads(row[0])
@@ -422,6 +485,134 @@ class StudyStore:
         }
         result["diagnostic"] = explain(question, outcome)
         response = question.get("response", {})
+        if response.get('kind')=='pitot_converse_proof':
+            from .pitot_converse_stage4 import describe
+            result['answerDisplay']=describe(outcome.get('submitted') if outcome.get('correct') is True else question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get('kind')=='compass_division_program':
+            from .compass_division_program import describe
+            result['answerDisplay']=describe(outcome.get('submitted') if outcome.get('correct') is True else question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get('kind')=='vector_authored_proof':
+            from .vector_authored_stage4 import describe
+            result['answerDisplay']=describe(outcome.get('submitted') if outcome.get('correct') is True else question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get('kind')=='congruence_foundations':
+            from .triangle_congruence_foundations_stage4 import describe
+            result['answerDisplay']=describe(outcome.get('submitted') if outcome.get('correct') is True else question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get('kind')=='regular_polygon_proof':
+            from .regular_polygon_proof_stage4 import describe
+            result['answerDisplay']=describe(outcome.get('submitted') if outcome.get('correct') is True else question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get('kind')=='polygon_angle_proof':
+            from .polygon_angle_stage4 import describe
+            result['answerDisplay']=describe(outcome.get('submitted') if outcome.get('correct') is True else question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get('kind')=='circle_theorem':
+            from .circle_theorems_stage4 import describe
+            result['answerDisplay']=describe(outcome.get('submitted') if outcome.get('correct') is True else question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get('kind')=='compass_construction':
+            from .compass_construction import describe
+            result['answerDisplay']=describe(outcome.get('submitted') if outcome.get('correct') is True else question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get('kind')=='area_dissection':
+            from .area_dissection_stage4 import describe
+            result['answerDisplay']=describe(outcome.get('submitted') if outcome.get('correct') is True else question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get('kind')=='center_concurrency':
+            from .center_concurrency_stage4 import describe
+            result['answerDisplay']=describe(outcome.get('submitted') if outcome.get('correct') is True else question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get('kind')=='circle_derivation':
+            from .circle_derivation_stage4 import describe
+            result['answerDisplay']=describe(outcome.get('submitted') if outcome.get('correct') is True else question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get('kind')=='proportional_certificate':
+            from .proportional_certificates import describe
+            result['answerDisplay']=describe(outcome.get('submitted') if outcome.get('correct') is True else question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get('kind')=='triangle_model':
+            from .triangle_model_stage4 import describe
+            result['answerDisplay']=describe(outcome.get('submitted') if outcome.get('correct') is True else question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get('kind')=='figure_motion':
+            from .figure_motion_stage4 import describe
+            result['answerDisplay']=describe(question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get('kind') in ('perpendicular_certificate','perpendicular_construction'):
+            from .perpendicular_stage4 import describe
+            result['answerDisplay']=describe(outcome.get('submitted') if outcome.get('correct') is True else question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get('kind')=='locus_certificate':
+            from .locus_certificates import describe
+            result['answerDisplay']=describe(outcome.get('submitted') if outcome.get('correct') is True else question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get('kind')=='induction_extended':
+            from .induction_extended import describe
+            result['answerDisplay']=describe(question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get('kind')=='vector_proof':
+            from .vector_proof import describe
+            result['answerDisplay']=describe(question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get('kind')=='polygon_draw':
+            from .polygon_draw_stage4 import describe
+            result['answerDisplay']=describe(outcome.get('submitted') if outcome.get('correct') is True else question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get('kind')=='layoff_construction':
+            from .layoff_stage4 import describe
+            result['answerDisplay']=describe(outcome.get('submitted') if outcome.get('correct') is True else question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get('kind')=='triangle_centers':
+            from .triangle_centers_stage4 import describe
+            result['answerDisplay']=describe(question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get('kind')=='circle_region':
+            from .circle_regions_stage4 import describe
+            result['answerDisplay']=describe(question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get('kind')=='incidence_construction':
+            from .incidence_stage4 import describe
+            result['answerDisplay']=describe(outcome.get('submitted') if outcome.get('correct') is True else question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get('kind')=='geometry_proof':
+            from .geometry_proof import describe
+            result['answerDisplay']=describe(outcome.get('submitted') if outcome.get('correct') is True else question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get('kind')=='triangle_solver':
+            from .triangle_solver_stage4 import describe
+            result['answerDisplay']=describe(question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get('kind')=='implicit_line':
+            from .implicit_line import describe
+            result['answerDisplay']=describe(question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get('kind')=='trig_identity':
+            from .trig_identities import describe
+            result['answerDisplay']=describe(question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get('kind')=='trig_derivation':
+            from .trig_identities_proofs import describe
+            result['answerDisplay']=describe(question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get('kind')=='triangle_metrics':
+            from .triangle_circle_stage4 import describe
+            result['answerDisplay']=describe(question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get('kind')=='trig_properties':
+            from .trig_properties_stage4 import describe
+            result['answerDisplay']=describe(question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get('kind')=='regular_polygon':
+            from .regular_polygon_stage4 import describe
+            result['answerDisplay']=describe(question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
+        if response.get('kind')=='unit_circle':
+            from .unit_circle_stage4 import describe
+            result['answerDisplay']=describe(question['answer'],response)
+            result['submittedDisplay']=describe(outcome.get('submitted'),response)
         if response.get('kind')=='right_triangle':
             from .right_triangle_stage4 import describe
             result['answerDisplay']=describe(question['answer'],response)
@@ -557,6 +748,8 @@ class StudyStore:
             "difficulty": question["difficulty"],
             "hintTotal": len(question["hints"]),
         }
+        from .task_presentation import present
+        public_question.update(present(question,lang=session['lang']))
         if question.get("response"):
             public_question["response"] = question["response"]
         if session["lang"] == "en" and not question.get("response") and self.multiple_choice(session, question):

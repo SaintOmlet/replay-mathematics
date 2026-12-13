@@ -138,14 +138,16 @@ class Handler(BaseHTTPRequestHandler):
         return data
 
     def dispatch_api(self, method, path, payload):
-        store = self.server.store
+        store = self.request_store(path)
         if method in ("GET", "HEAD"):
+            if path == "/api/identity":
+                return self.identity()
             if path == "/api/health":
                 return {"status": "ok"}
             if path == "/api/integrations/desmos":
                 return dict(self.server.desmos_configuration)
             if path == "/api/catalog":
-                return {**store.catalog(), "coachAvailable": coach.available()}
+                return {**store.catalog(), "coachAvailable": getattr(self.server, "coach_enabled", True) and coach.available()}
             if path == "/api/progress":
                 return store.progress()
         if method == "POST" and path == "/api/sessions":
@@ -170,7 +172,8 @@ class Handler(BaseHTTPRequestHandler):
             if method in ("GET", "HEAD") and action is None:
                 return store.access(session_id)
             if method == "POST" and action == "coach":
-                if not coach.available():
+                store.access(session_id)  # Ownership is checked even when coaching is disabled.
+                if not getattr(self.server, "coach_enabled", True) or not coach.available():
                     raise ApiError(503, "ИИ-наставник отключён. Готовые подсказки доступны.")
                 with self.server.coach_limiter.reserve():
                     context = store.coach_context(session_id, payload.get("index"))
@@ -178,6 +181,12 @@ class Handler(BaseHTTPRequestHandler):
             if method == "POST" and action:
                 return store.access(session_id, action, payload)
         raise ApiError(404, "Запрошенный ресурс не найден.")
+
+    def request_store(self, path):
+        return self.server.store
+
+    def identity(self):
+        return {"mode": "local"}
 
     def send_asset(self, path):
         relative = unquote(path).lstrip("/") or "index.html"

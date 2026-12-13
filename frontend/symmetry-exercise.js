@@ -27,7 +27,7 @@
     }
     const fieldset=document.createElement('fieldset');fieldset.className='function-exercise symmetry-exercise';
     const legend=document.createElement('legend');legend.textContent='Все симметрии многоугольника';fieldset.append(legend);
-    const help=document.createElement('p');help.className='mathlab__result';help.textContent='Добавь каждую ось двумя разными метками. V — вершины, M — середины сторон; выбранные прямые показаны пунктиром. Повороты отметь по номерам k: угол равен 360°·k/n. Рисунок показывает твой выбор и не подтверждает его правильность.';fieldset.append(help);
+    const help=document.createElement('p');help.className='mathlab__result';help.textContent='Добавь каждую ось двумя разными метками. V — вершины, M — середины сторон; выбранные прямые показаны пунктиром. Повороты отметь по номерам k: угол равен 360°·k/n. Рисунок показывает твой выбор и не подтверждает его правильность.';fieldset.append(window.ReplayInputHelp?.prepare(help,'Отметь оси и повороты: V — вершины, M — середины сторон.')||help);
     const svg=document.createElementNS(NS,'svg');svg.setAttribute('class','function-plot');svg.setAttribute('viewBox','0 0 600 440');svg.setAttribute('role','img');svg.setAttribute('aria-label','Правильный многоугольник с метками вершин и середин; твои выбранные оси.');fieldset.append(svg);
     const axisTitle=document.createElement('h3');axisTitle.textContent='Твои оси';fieldset.append(axisTitle);
     const axisRows=document.createElement('div');axisRows.className='function-fields';fieldset.append(axisRows);

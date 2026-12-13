@@ -81,6 +81,39 @@ def common_origin_angle(i,j):
                      f'u·v={n(dot(u,v))}, |u|²={n(dot(u,u))}, |v|²={n(dot(v,v))}. Для ненулевых cosθ=(u·v)/(|u||v|).',
                      'Угол не определён, поскольку у нулевого вектора нет направления.' if theta is None else f'Меньший угол θ={n(theta)}° после требуемого округления. Знак скалярного произведения различает острый/прямой/тупой, коллинеарность отдельно даёт0°или180°.'])
 
+def vector_operations(i,j):
+    points,u,v=source(i,j);scalar=Q((10*i+j)%9-4,i%3+1);o=points['O']
+    results={'S':add(u,v),'T':tuple(scalar*x for x in u),'W':sub(u,v)};values={};fields=[]
+    labels={'S':'u+v','T':'k·u','W':'u−v'}
+    for name,result in results.items():
+        endpoint=add(o,result)
+        for axis,index in (('x',0),('y',1)):
+            key=axis+labels[name].replace('u+v','Sum').replace('k·u','Scaled').replace('u−v','Difference')
+            fields.append(number(key,axis+'-компонента '+labels[name]));values[key]=n(result[index])
+            key=axis+name;fields.append(number(key,axis+' конца '+name+' стрелки '+labels[name]+' из O'));values[key]=n(endpoint[index])
+    prompt='Даны u=AB,v=CD: '+', '.join(name+'('+n(p[0])+';'+n(p[1])+')' for name,p in points.items())+'. k='+n(scalar)+'. Самостоятельно вычисли ОБЕ компоненты каждого вектора u+v, k·u и u−v, затем построй их целиком из O: OS=u+v, OT=k·u, OW=u−v. Введи все шесть компонент и все шесть координат концов S,T,W. Сумма, разность и произведение не подставляются по рисунку. При нулевом результате конец совпадает с O. Все числа и дроби точные.'
+    response={'kind':'vector_geometry','mode':'operations','source':{name:list(map(n,p)) for name,p in points.items()},'scalar':n(scalar),'fields':fields}
+    return {'ru':prompt,'en':prompt,'answer':json.dumps(values,ensure_ascii=False),'response':response,
+            'hints':['Вычти координаты начала из координат конца каждой исходной стрелки.','Для суммы и разности работай с обеими компонентами; k умножает каждую компоненту. К концу стрелки из O прибавляется именно координата O.'],
+            'solution':['u=('+n(u[0])+';'+n(u[1])+'), v=('+n(v[0])+';'+n(v[1])+').',
+                        'По правилу треугольника конец суммы получается последовательным переносом u и v; компоненты складываются. Правило параллелограмма даёт ту же диагональ. Для разности прибавляем −v.',
+                        'При k='+n(scalar)+' обе компоненты u умножаются на k; отрицательный знак обращает направление, ноль даёт нулевой вектор.',
+                        'Компоненты и все концы: '+', '.join(key+'='+value for key,value in values.items())+'. Начало O не заменяет начало координат.']}
+
+def basis_coefficients(i,j):
+    points,_,_=source(i,j);u=(Q(i+2),Q(j%5-2,2));v=(Q(i%5-2,3),Q(j+3));first,second=Q(i-4,2),Q(j-5,3)
+    w=add(tuple(first*x for x in u),tuple(second*x for x in v));points['B']=add(points['A'],u);points['D']=add(points['C'],v);points['E']=(Q(j+2),Q(i-3));points['F']=add(points['E'],w)
+    values={'lambda':n(first),'mu':n(second)};fields=[number('lambda','Полный коэффициент λ при u'),number('mu','Полный коэффициент μ при v')]
+    prompt='Даны три направленных вектора u=AB,v=CD,w=EF: '+', '.join(name+'('+n(p[0])+';'+n(p[1])+')' for name,p in points.items() if name!='O')+'. Разложи w по неколлинеарным u,v: w=λu+μv. Введи САМИ ОБА коэффициента λ и μ, а не их сумму. При нулевом w оба коэффициента могут быть нулевыми. Все числа и дроби вводи точно.'
+    response={'kind':'vector_geometry','mode':'basis','source':{name:list(map(n,p)) for name,p in points.items()},'fields':fields}
+    determinant=cross(u,v)
+    return {'ru':prompt,'en':prompt,'answer':json.dumps(values),'response':response,
+            'hints':['Вычисли обе компоненты u,v,w как конец минус начало.','Равенство векторов даёт два уравнения по двум компонентам. Определитель ненулевой, поэтому нужна одна точная пара коэффициентов.'],
+            'solution':['u=('+n(u[0])+';'+n(u[1])+'), v=('+n(v[0])+';'+n(v[1])+'), w=('+n(w[0])+';'+n(w[1])+').',
+                        'Определитель uₓvᵧ−uᵧvₓ='+n(determinant)+'≠0, поэтому разложение единственно.',
+                        'Решаем обе связи: λuₓ+μvₓ=wₓ и λuᵧ+μvᵧ=wᵧ. Получаем λ='+n(first)+', μ='+n(second)+'.',
+                        'Подстановка проверяется по каждой компоненте отдельно. Совпадения суммы λ+μ недостаточно.']}
+
 def parse(raw,response):
     if not isinstance(raw,str) or not raw or len(raw)>512:raise AnswerError('Заполни все поля векторного чертежа; предел512 знаков.')
     def unique(pairs):
@@ -110,6 +143,17 @@ def matches(raw,response,target=None):
     if raw is None:return False
     value=parse(raw,response);points={name:tuple(map(Q,p)) for name,p in response['source'].items()};u=sub(points['B'],points['A']);v=sub(points['D'],points['C']);mode=response['mode']
     def point(name):return (value['x'+name],value['y'+name])
+    if mode=='operations':
+        scalar=Q(response['scalar']);results={'S':add(u,v),'T':tuple(scalar*x for x in u),'W':sub(u,v)};expected={}
+        for name,result in results.items():
+            label={'S':'Sum','T':'Scaled','W':'Difference'}[name];end=add(points['O'],result)
+            for axis,index in (('x',0),('y',1)):expected[axis+label]=result[index];expected[axis+name]=end[index]
+        return value==expected
+    if mode=='basis':
+        if set(value)!={'lambda','mu'}:raise AnswerError('Введи оба коэффициента λ и μ.')
+        if cross(u,v)==0:raise AnswerError('Для единственного разложения нужны неколлинеарные u и v.')
+        w=sub(points['F'],points['E']);first,second=value['lambda'],value['mu']
+        return tuple(first*x+second*y for x,y in zip(u,v))==w
     if mode in ('copy','angle'):
         if point('Q')!=add(points['O'],u) or point('R')!=(sub(points['O'],u) if mode=='copy' else add(points['O'],v)):return False
     if mode=='copy':return value['kind']==kind(u) and value['norm2']==dot(u,u) and value['direction']==('yes' if dot(u,u)>0 else 'no')
@@ -142,10 +186,22 @@ BODY=material('Работай с направленными отрезками �
    'θ=45°. Для u=(0;0) тот же вопрос не имел бы определённого угла, а не давал0°.')),
  (('Равные стрелки обязаны начинаться в одной точке.','Равенство определяется компонентами; начала могут различаться.'),('Нулевой угол и нулевой вектор — одно и то же.','У ненулевых сонаправленных угол0°; у нулевого вектора угол не определён.'),('Достаточно правильного числа градусов.','Нужны также оба правильно перенесённых вектора и отметка меньшей области.')),
  (('Противоположен ли нулевой самому себе?','Да.'),('Вектор(3/5;4/5) единичный?','Да, сумма квадратов1.'),('Какие углы у ненулевых противоположных?','180°.')))
+BODY['theory'].extend([
+ 'Координатные действия выполняются по обеим компонентам: (ux,uy)+(vx,vy)=(ux+vx,uy+vy), u−v=u+(−v), k·u=(kux,kuy). При k<0 направление меняется, при k=0 получается нулевой вектор. По правилу треугольника v переносится к концу u, а сумма идёт из начала u к новому концу; при общем начале это диагональ параллелограмма.',
+ 'Из смещённого начала O полный конец суммы равен O+u+v, произведения O+k·u, разности O+u−v. Компоненты результирующего вектора не являются координатами его конца, если O не начало координат. Рисунок строит только заданные тобой концы.',
+ 'Разложение w=λu+μv по неколлинеарным векторам требует САМИХ двух коэффициентов. Два покоординатных равенства дают систему; ненулевой определитель Δ=ux·vy−uy·vx обеспечивает единственность. λ=(wx·vy−wy·vx)/Δ, μ=(ux·wy−uy·wx)/Δ. Нельзя проверять только λ+μ: различные ошибочные пары могут иметь ту же сумму.'
+])
+BODY['examples'].extend([
+ {'prompt':'u=(2;−1),v=(−3;4),k=−1/2, O=(5;−2): построй три результата.','steps':['u+v=(−1;3), k·u=(−1;1/2), u−v=(5;−5).','Концы из O: S=(4;1), T=(4;−3/2), W=(10;−7).','Каждая компонента и каждый конец вводятся отдельно. Значение xS=4 не равно x-компоненте суммы −1.']},
+ {'prompt':'u=(2;1),v=(−1;3),w=(5;−1): найди λ и μ.','steps':['Δ=2·3−1·(−1)=7≠0.','λ=(5·3−(−1)·(−1))/7=2; μ=(2·(−1)−1·5)/7=−1.','Проверка: 2u−v=(4;2)−(−1;3)=(5;−1). Пара3,−2 имеет ту же сумму1, но даёт (8;−3), поэтому неверна.']}
+])
 TOPICS=[{'id':TOPIC_ID,'grade':9,'section':'Геометрические векторы','title':'Равные и противоположные векторы, весь угол','description':BODY['intro'],'formula':r'$\cos\theta=\frac{u\cdot v}{|u||v|}$','lesson':BODY,'order':405,'sat':'','satReady':False,'prerequisites':[]}]
-FAMILIES={TOPIC_ID:(copy_vector,pair_relations,common_origin_angle)}
-LEVELS_BY_TOPIC={TOPIC_ID:('medium','hard','hard')}
+FAMILIES={TOPIC_ID:(copy_vector,pair_relations,common_origin_angle,vector_operations,basis_coefficients)}
+LEVELS_BY_TOPIC={TOPIC_ID:('medium','hard','hard','hard','hard')}
 GOAL_EVIDENCE=[{'subject':'geometry','code':code,'topic':TOPIC_ID,'status':'F','evidence':text} for code,text in (
  ('9.1.4.1','По смещённым стрелкам самостоятельно определяются нулевые/единичные, равные/противоположные/коллинеарные/сонаправленные случаи; строятся оба конца равного и противоположного из заданной точки, включая нулевую и наклонную единичную конфигурации.'),
  ('9.1.3.5','Оба вектора самостоятельно переносятся к общему началу, вводятся компоненты концов, скалярное произведение и квадраты длин; отмечается меньшая область угла, вычисляется величина до0.01°. Разные четверти, наклонные,0/90/180°, острые/тупые и неопределённость у нулевого проверяются.'),
- ('9.1.4.5','Геометрическое определение реализовано переносом ОБОИХ полных векторов к общей точке и собственной отметкой меньшего угла; одного готового числа недостаточно, нулевой случай отделён.'))]
+ ('9.1.4.5','Геометрическое определение реализовано переносом ОБОИХ полных векторов к общей точке и собственной отметкой меньшего угла; одного готового числа недостаточно, нулевой случай отделён.'),
+ ('9.1.3.3','Самостоятельно вводятся обе компоненты суммы, разности и произведения на точный коэффициент; нулевые, отрицательные и дробные коэффициенты включены.'),
+ ('9.1.4.2','Строятся целые собственные стрелки суммы u+v, разности u−v и произведения k·u из смещённого начала O; шесть компонент и все шесть координат концов проверяются независимо.'),
+ ('9.1.4.4','Ученик вводит оба точных коэффициента λ,μ разложения конкретного вектора w по двум неколлинеарным u,v. Проверяется равенство обеих компонент, не сумма коэффициентов; нулевые, отрицательные и дробные случаи включены.'))]

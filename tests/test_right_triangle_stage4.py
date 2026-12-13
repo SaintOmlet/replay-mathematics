@@ -77,7 +77,7 @@ class RightTriangleTests(unittest.TestCase):
             with self.subTest(wrong=wrong),self.assertRaises(AnswerError):bank.matches(json.dumps(wrong),spec)
         for raw in ('broken','x'*513,'{"a":"1","a":"2"}', '['*240+'0'+']'*240):
             with self.assertRaises(AnswerError):bank.matches(raw,spec)
-        self.assertFalse(bank.matches(None,spec));self.assertEqual(bank.describe('broken',spec),'—');self.assertIn('alpha=',bank.describe(task['answer'],spec))
+        self.assertFalse(bank.matches(None,spec));self.assertEqual(bank.describe('broken',spec),'—');self.assertIn('Угол α: 18.43°',bank.describe(task['answer'],spec))
 
 
 if __name__=='__main__':unittest.main()

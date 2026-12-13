@@ -48,9 +48,10 @@ def pair(prompt, first, second, hints, *steps):
                     response={"kind": "pair", "parts": ["Первая величина", "Вторая величина"]})
 
 
-def expression(prompt, answer, hints, *steps, variable="x"):
+def expression(prompt, answer, hints, *steps, variable="x", polynomial_only=False):
     return exercise(prompt, answer, hints, *steps,
-                    response={"kind": "expression", "variables": [variable], "form": "expanded"})
+                    response={"kind": "expression", "variables": [variable], "form": "expanded",
+                              **({"polynomialOnly": True} if polynomial_only else {})})
 
 
 def choose(prompt, labels, correct, hint, *steps, shift=0, followup):
@@ -184,7 +185,7 @@ def binomial_full(i, j):
                       f"{a**3}*x^3+{3*a*a*b}*x^2+{3*a*b*b}*x+{b**3}",
                       ("Коэффициенты куба двучлена равны 1,3,3,1.", "В каждом следующем слагаемом степень ax уменьшается, степень b увеличивается."),
                       f"(ax+b)³=a³x³+3a²bx²+3ab²x+b³ при a={a}, b={b}.",
-                      f"Получаем {a**3}x³+{3*a*a*b}x²+{3*a*b*b}x+{b**3}.")
+                      f"Получаем {a**3}x³+{3*a*a*b}x²+{3*a*b*b}x+{b**3}.",polynomial_only=True)
 
 
 def sequence_formula(i, j):

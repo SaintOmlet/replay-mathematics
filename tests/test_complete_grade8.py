@@ -81,8 +81,8 @@ class CompleteGrade8Tests(unittest.TestCase):
                             labels=[option['label'] for option in task['response']['options']]
                             self.assertEqual(len(labels),len(set(labels)))
                         total+=1
-            self.assertEqual(len(seen),300)
-        self.assertEqual(total,3600)
+            self.assertEqual(len(seen),100*len(c.FAMILIES[topic['id']]))
+        self.assertEqual(total,4200)
 
     def test_real_number_classification_and_root_signs(self):
         for task in all_tasks(c.classify_real):

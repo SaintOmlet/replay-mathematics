@@ -114,10 +114,108 @@ def options(topic_id, variant, target, bounds=None):
 def structured_matches(raw, response, target):
     if raw is None:
         return False
-    limit=2048 if response.get('kind')=='observations' else 512
+    limit={'geometry_proof':8192,'area_dissection':8192,'compass_construction':8192,'circle_theorem':8192,'regular_polygon_proof':8192,'polygon_angle_proof':8192,'congruence_foundations':8192,'vector_authored_proof':8192,'compass_division_program':8192,'pitot_converse_proof':8192,'triangle_solver':4096,'induction_extended':4096,'vector_proof':4096,'polygon_draw':4096,'center_concurrency':4096,'circle_derivation':4096,'proportional_certificate':4096,'triangle_model':4096,'locus_certificate':4096,'perpendicular_certificate':4096,'perpendicular_construction':1024,'observations':2048}.get(response.get('kind'),512)
+    if response.get('kind')=='trig_derivation':
+        limit=4096
     if not isinstance(raw, str) or len(raw) > limit:
         raise AnswerError("Проверь формат ответа.")
     kind = response["kind"]
+    if kind=='implicit_line':
+        from .implicit_line import matches
+        return matches(raw,response,target)
+    if kind=='pitot_converse_proof':
+        from .pitot_converse_stage4 import matches
+        return matches(raw,response,target)
+    if kind=='compass_division_program':
+        from .compass_division_program import matches
+        return matches(raw,response,target)
+    if kind=='vector_authored_proof':
+        from .vector_authored_stage4 import matches
+        return matches(raw,response,target)
+    if kind=='congruence_foundations':
+        from .triangle_congruence_foundations_stage4 import matches
+        return matches(raw,response,target)
+    if kind=='regular_polygon_proof':
+        from .regular_polygon_proof_stage4 import matches
+        return matches(raw,response,target)
+    if kind=='polygon_angle_proof':
+        from .polygon_angle_stage4 import matches
+        return matches(raw,response,target)
+    if kind=='circle_theorem':
+        from .circle_theorems_stage4 import matches
+        return matches(raw,response,target)
+    if kind=='compass_construction':
+        from .compass_construction import matches
+        return matches(raw,response,target)
+    if kind=='area_dissection':
+        from .area_dissection_stage4 import matches
+        return matches(raw,response,target)
+    if kind=='center_concurrency':
+        from .center_concurrency_stage4 import matches
+        return matches(raw,response,target)
+    if kind=='circle_derivation':
+        from .circle_derivation_stage4 import matches
+        return matches(raw,response,target)
+    if kind=='proportional_certificate':
+        from .proportional_certificates import matches
+        return matches(raw,response,target)
+    if kind=='triangle_model':
+        from .triangle_model_stage4 import matches
+        return matches(raw,response,target)
+    if kind=='figure_motion':
+        from .figure_motion_stage4 import matches
+        return matches(raw,response,target)
+    if kind in ('perpendicular_certificate','perpendicular_construction'):
+        from .perpendicular_stage4 import matches
+        return matches(raw,response,target)
+    if kind=='locus_certificate':
+        from .locus_certificates import matches
+        return matches(raw,response,target)
+    if kind=='induction_extended':
+        from .induction_extended import matches
+        return matches(raw,response,target)
+    if kind=='vector_proof':
+        from .vector_proof import matches
+        return matches(raw,response,target)
+    if kind=='polygon_draw':
+        from .polygon_draw_stage4 import matches
+        return matches(raw,response,target)
+    if kind=='layoff_construction':
+        from .layoff_stage4 import matches
+        return matches(raw,response,target)
+    if kind=='triangle_centers':
+        from .triangle_centers_stage4 import matches
+        return matches(raw,response,target)
+    if kind=='circle_region':
+        from .circle_regions_stage4 import matches
+        return matches(raw,response,target)
+    if kind=='incidence_construction':
+        from .incidence_stage4 import matches
+        return matches(raw,response,target)
+    if kind=='geometry_proof':
+        from .geometry_proof import matches
+        return matches(raw,response,target)
+    if kind=='triangle_solver':
+        from .triangle_solver_stage4 import matches
+        return matches(raw,response,target)
+    if kind=='trig_identity':
+        from .trig_identities import matches
+        return matches(raw,response,target)
+    if kind=='trig_derivation':
+        from .trig_identities_proofs import matches
+        return matches(raw,response,target)
+    if kind=='triangle_metrics':
+        from .triangle_circle_stage4 import matches
+        return matches(raw,response,target)
+    if kind=='trig_properties':
+        from .trig_properties_stage4 import matches
+        return matches(raw,response,target)
+    if kind=='regular_polygon':
+        from .regular_polygon_stage4 import matches
+        return matches(raw,response,target)
+    if kind=='unit_circle':
+        from .unit_circle_stage4 import matches
+        return matches(raw,response,target)
     if kind=='right_triangle':
         from .right_triangle_stage4 import matches
         return matches(raw,response,target)
@@ -174,6 +272,18 @@ def structured_matches(raw, response, target):
         return matches(raw,response,target)
     if kind == "expression":
         from .expressions import matches
+        if 'originalExcluded' in response:
+            from .algebra_answers import restrictions
+            from .solution_sets import parse_roots
+            listed=response['originalExcluded']
+            if not isinstance(listed,list) or len(listed)>16 or any(not isinstance(v,str) or not v.strip() or len(v)>128 for v in listed):
+                raise AnswerError('Неизвестные исходные ограничения алгебраического выражения.')
+            allowed=set(parse_roots(';'.join(listed))) if listed else set()
+            _,excluded=restrictions(raw)
+            _,expected_excluded=restrictions(str(target))
+            if not expected_excluded<=allowed:
+                raise AnswerError('Эталон не согласован с исходной областью определения.')
+            if not excluded<=allowed:return False
         return matches(raw,response,target)
     if kind in ("graph","curve"):
         from .graph_answers import matches

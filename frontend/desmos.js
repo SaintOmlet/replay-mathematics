@@ -58,6 +58,15 @@
     reset.className = 'btn plain compact';
     reset.textContent = 'Сбросить график';
     reset.hidden = true;
+    const wide = document.createElement('button');
+    wide.type='button'; wide.className='btn secondary compact'; wide.textContent='Вид −50…50'; wide.hidden=true;
+    const homeView = document.createElement('button');
+    homeView.type='button'; homeView.className='btn plain compact'; homeView.textContent='Исходный вид'; homeView.hidden=true;
+    const panButtons=['left','right','up','down'].map((mode,index)=>{
+      const button=document.createElement('button');button.type='button';button.className='btn plain compact';button.textContent=['←','→','↑','↓'][index];
+      button.setAttribute('aria-label',['Сдвинуть Desmos влево','Сдвинуть Desmos вправо','Сдвинуть Desmos вверх','Сдвинуть Desmos вниз'][index]);
+      button.hidden=true;const handler=()=>changeView(mode);button.addEventListener('click',handler);return {button,handler};
+    });
     const close = document.createElement('button');
     close.type='button'; close.className='btn plain compact'; close.textContent='Закрыть Desmos'; close.hidden=true;
     const external = document.createElement('a');
@@ -66,7 +75,7 @@
     external.target = '_blank';
     external.rel = 'noopener noreferrer';
     external.textContent = 'Калькулятор в новой вкладке';
-    actions.append(open, reset, close, external);
+    actions.append(open, wide, ...panButtons.map(item=>item.button),homeView, reset, close, external);
     const status = document.createElement('p');
     status.className = 'muted compact-copy';
     status.setAttribute('role', 'status');
@@ -111,6 +120,9 @@
       initialized = false;
       mounted = false;
       advanced = false;
+      wide.hidden = true;
+      homeView.hidden = true;
+      panButtons.forEach(item=>{item.button.hidden=true;});
       close.hidden = true;
       onActive(false);
       canvas.replaceChildren();
@@ -139,13 +151,16 @@
         frameTimer = null;
         mounted = true;
         advanced = data.advanced===true;
+        wide.hidden = !advanced;
+        homeView.hidden = !advanced;
+        panButtons.forEach(item=>{item.button.hidden=!advanced;});
         busy = false;
         open.disabled = false;
         open.hidden = true;
         reset.hidden = false;
         close.hidden = false;
         onActive(true);
-        status.textContent = advanced ? 'Desmos открыт. Исследуй пример и меняй выражения. Это исследование не оценивается.' : 'Desmos открыт. Введи формулы из описания ниже. Это исследование не оценивается.';
+        status.textContent = advanced ? 'Desmos открыт. Двигай поле графика, меняй масштаб кнопками +/− или открой вид −50…50. Выражения при смене вида сохраняются. Это исследование не оценивается.' : 'Desmos открыт. Введи формулы из описания ниже. Поле можно двигать и масштабировать кнопками +/−. Это исследование не оценивается.';
         if(data.restored) draftStatus.textContent='Черновик этого урока восстановлен.';
         else if(!advanced) draftStatus.textContent='Сохранение графика в этом режиме недоступно. Формулы и таблица остаются под рукой.';
       } else if (data.type === 'replay-desmos-draft-unavailable' && initialized && advanced && (data.revision??0)===revision) {
@@ -160,6 +175,12 @@
         } catch { draftStatus.textContent='Не удалось сохранить черновик в браузере. Он доступен до закрытия этого урока.'; }
       } else if (data.type === 'replay-desmos-error' && initialized && (data.revision??0)===revision) {
         failed();
+      } else if (data.type === 'replay-desmos-view-unavailable' && mounted && data.revision===revision) {
+        wide.hidden=true; homeView.hidden=true;
+        panButtons.forEach(item=>{item.button.hidden=true;});
+        status.textContent='Быстрая смена вида недоступна. Двигай поле и меняй масштаб кнопками самого Desmos; выражения сохранены.';
+      } else if(data.type==='replay-desmos-pan-unavailable'&&mounted&&data.revision===revision) {
+        panButtons.forEach(item=>{item.button.hidden=true;});
       }
     }
 
@@ -223,11 +244,19 @@
       status.textContent='Desmos закрыт. Можно вернуться к исследованию или продолжить урок.';
       open.focus?.();
     }
+    function changeView(mode) {
+      if(disposed||!frame||!mounted||!advanced)return;
+      frame.contentWindow.postMessage({type:'replay-desmos-view',revision,mode},'*');
+    }
+    const showWide=()=>changeView('wide');
+    const showHome=()=>changeView('lesson');
 
     window.addEventListener('message', receive);
     open.addEventListener('click', start);
     reset.addEventListener('click', resetGraph);
     close.addEventListener('click', closeGraph);
+    wide.addEventListener('click',showWide);
+    homeView.addEventListener('click',showHome);
     return () => {
       if (disposed) return;
       disposed = true;
@@ -235,6 +264,9 @@
       open.removeEventListener('click', start);
       reset.removeEventListener('click', resetGraph);
       close.removeEventListener('click', closeGraph);
+      wide.removeEventListener('click',showWide);
+      homeView.removeEventListener('click',showHome);
+      panButtons.forEach(item=>item.button.removeEventListener('click',item.handler));
       window.removeEventListener('message', receive);
       destroy();
       section.remove();

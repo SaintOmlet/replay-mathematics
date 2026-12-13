@@ -65,7 +65,7 @@ def make(i,j,family):
     result=calculate(response)
     keys=['alpha','beta',*FUNCTIONS] if mode=='functions' else ['a','b','c','alpha','beta',*FUNCTIONS]
     fields=[{'key':'possible','kind':'choice','label':'Существует острый угол / невырожденный прямоугольный треугольник с этими данными?','options':[{'value':'yes','label':'Да'},{'value':'no','label':'Нет'}]}]
-    fields += [{'key':key,'kind':'number','label':('Угол '+key+' в градусах до0.01°' if key in ('alpha','beta') else 'Сторона '+key+(' до0.001' if mode=='approx' else ' точно') if key in ('a','b','c') else key+' α'+(' до0.0001' if mode=='approx' else ' точно'))+'; если невозможны условия, ∅'} for key in keys]
+    fields += [{'key':key,'kind':'number','label':('Угол '+key+' в градусах до 0.01°' if key in ('alpha','beta') else 'Сторона '+key+(' до 0.001' if mode=='approx' else ' точно') if key in ('a','b','c') else key+' α'+(' до 0.0001' if mode=='approx' else ' точно'))+'; если невозможны условия, ∅'} for key in keys]
     response['fields']=fields
     if mode=='functions':condition=given['function']+' α='+given['value']
     elif family=='legs':condition='катеты a='+given['a']+', b='+given['b']
@@ -84,7 +84,7 @@ def make(i,j,family):
     response['geometryDiagram']={'type':'triangle','points':source,'segments':[{'from':'B','to':'C','label':'a='+side_labels['a']},{'from':'C','to':'A','label':'b='+side_labels['b']},{'from':'A','to':'B','label':'c='+side_labels['c']}],
        'angles':[{'vertex':'C','from':'A','to':'B','label':'90°','right':True},{'vertex':'A','from':'C','to':'B','label':'α'},{'vertex':'B','from':'A','to':'C','label':'β'}], 'notes':['Схема повёрнута/отражена; стороны и углы определяются по меткам, не по масштабу. a напротив α, b напротив β, c — гипотенуза.']}
     prompt='В ABC ∠C=90°, α=∠A, β=∠B. Дано: '+condition+'. '+('Восстанови ВСЕ четыре функции и оба острых угла; масштаб треугольника не задан, длины не запрашиваются.' if mode=='functions' else 'Реши ВЕСЬ треугольник: все три стороны, оба острых угла, затем все четыре функции α.')
-    prompt+=' Углы округляй до0.01°. '+('Стороны округляй до0.001, функции до0.0001: это численный режим для произвольного данного угла.' if mode=='approx' else 'Стороны и функции записывай ТОЧНО с sqrt, без округления.')+' Если условия невозможны для невырожденного прямоугольного треугольника/острого угла, выбери«нет» и во ВСЕХ числовых полях запиши∅.'+f' Вариант №{variant+1}.'
+    prompt+=' Углы округляй до 0.01°. '+('Стороны округляй до 0.001, функции до 0.0001: это численный режим для произвольного данного угла.' if mode=='approx' else 'Стороны и функции записывай ТОЧНО с sqrt, без округления.')+' Если условия невозможны для невырожденного прямоугольного треугольника/острого угла, выбери «нет» и во ВСЕХ числовых полях запиши ∅.'+f' Вариант №{variant+1}.'
     answer={key:'∅' if value is None else value if isinstance(value,str) else E.format(value) for key,value in result.items()}
     return {'ru':prompt,'en':prompt,'answer':json.dumps(answer,ensure_ascii=False),'response':response,
             'hints':['Сначала проверь положительность длин, что гипотенуза больше катета, а α строго между0°и90°. Для sin/cos острого угла0<значение<1, для tg/ctg значение положительно.',
@@ -99,7 +99,7 @@ def angle_leg(i,j):return make(i,j,'angle_leg')
 def angle_hyp(i,j):return make(i,j,'angle_hyp')
 def functions(i,j):return make(i,j,'functions')
 def parse(raw,response):
-    if not isinstance(raw,str) or not raw or len(raw)>512:raise AnswerError('Заполни все элементы треугольника; предел512 знаков.')
+    if not isinstance(raw,str) or not raw or len(raw)>512:raise AnswerError('Заполни все элементы треугольника; предел 512 знаков.')
     def unique(pairs):
         value={}
         for key,item in pairs:
@@ -112,7 +112,7 @@ def parse(raw,response):
     result={}
     for field in response['fields']:
         raw=values[field['key']]
-        if not isinstance(raw,str) or not raw.strip() or len(raw)>120:raise AnswerError('Каждое поле нужно заполнить точным значением или∅.')
+        if not isinstance(raw,str) or not raw.strip() or len(raw)>120:raise AnswerError('Каждое поле нужно заполнить точным значением или ∅.')
         if field['kind']=='choice':
             if raw not in ('yes','no'):raise AnswerError('Укажи допустимость условий.')
             result[field['key']]=raw
@@ -125,16 +125,26 @@ def matches(raw,response,target=None):return False if raw is None else parse(raw
 def describe(raw,response):
     try:
         value=parse(raw,response)
-        return '; '.join(key+'='+('∅' if answer is None else answer if isinstance(answer,str) else E.format(answer)) for key,answer in value.items())
+        labels={'possible':'Условия допустимы','a':'Сторона a','b':'Сторона b','c':'Гипотенуза c','alpha':'Угол α','beta':'Угол β','sin':'sin α','cos':'cos α','tg':'tg α','ctg':'ctg α'}
+        def display(key, item):
+            if item is None:return '∅'
+            if key=='possible':return 'Да' if item=='yes' else 'Нет'
+            if key in ('alpha','beta') or response['mode']=='approx':
+                places=2 if key in ('alpha','beta') else 4 if key in FUNCTIONS else 3
+                fraction=item.as_fraction()
+                result=format(Decimal(fraction.numerator)/Decimal(fraction.denominator),'.'+str(places)+'f')
+                return result+('°' if key in ('alpha','beta') else '')
+            return E.format(item)
+        return '; '.join(labels[key]+': '+display(key,item) for key,item in value.items())
     except (AnswerError,TypeError,ValueError):return '—'
 
 BODY=material('Восстанавливай весь прямоугольный треугольник и все функции острого угла, сохраняя точные корни и проверяя допустимость данных.',
- ('Для невырожденного прямоугольного треугольника катеты положительны, гипотенуза строго больше каждого, оба оставшихся угла острые и в сумме90°. Два независимых элемента, из которых хотя бы один длина, определяют его с нужным соответствием.',
+ ('Для невырожденного прямоугольного треугольника катеты положительны, гипотенуза строго больше каждого, оба оставшихся угла острые и в сумме 90°. Два независимых элемента, из которых хотя бы один длина, определяют его с нужным соответствием.',
   'По двум катетам c=√(a²+b²); по гипотенузе и катету второй равен√(c²−a²). Нулевой или отрицательный подкоренный результат не даёт нужного невырожденного треугольника.',
   'При α напротив a: sinα=a/c, cosα=b/c, tgα=a/b, ctgα=b/a. Угол α восстанавливается из направления(прилежащий,противолежащий); β=90°−α. Нельзя ограничиться одной функцией, если спрашиваются все.',
   'По известному s=sinα получаем cosα=√(1−s²); по cos симметрично. По t=tgα: cosα=1/√(1+t²),sinα=t/√(1+t²). По q=ctgα: sinα=1/√(1+q²),cosα=q/√(1+q²). Положительные корни выбираются потому, что угол острый.',
-  'Для острого α значения sin/cos строго между0и1, tg/ctg положительны. Нулевые/отрицательные или граничные sin/cos не удовлетворяют условию, хотя для других углов некоторые функции определены.',
-  'Точный режим сохраняет дроби и sqrt. При произвольном данном угле используется объявленный численный режим: стороны до0.001, функции до0.0001, углы до0.01°. Не смешивай необъявленное округление с точной проверкой.'),
+  'Для острого α значения sin/cos строго между 0 и 1, tg/ctg положительны. Нулевые/отрицательные или граничные sin/cos не удовлетворяют условию, хотя для других углов некоторые функции определены.',
+  'Точный режим сохраняет дроби и sqrt. При произвольном данном угле используется объявленный численный режим: стороны до 0.001, функции до 0.0001, углы до 0.01°. Не смешивай необъявленное округление с точной проверкой.'),
  (('Катеты1и2: реши весь треугольник.',
    'c=√5. sinα=1/√5=√5/5, cosα=2√5/5.',
    'tgα=1/2,ctgα=2. α≈26.57°,β≈63.43°.',

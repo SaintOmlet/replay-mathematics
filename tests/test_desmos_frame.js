@@ -22,6 +22,7 @@ function frameEnvironment({ narrow = false } = {}) {
         if (constructorThrows) throw new Error("constructor failure");
         if (invalidInstance) return {};
         const instance = {element, options, destroyed:0, calls:[], observers:new Map(), state:{version:1,expressions:{list:[]}},
+          get graphpaperBounds() {return {mathCoordinates:this.state.graph};},
           destroy() { this.destroyed++; if (destructorThrows) throw new Error("destructor failure"); },
           change(value, isUserInitiated = true) {
             this.state = clone(value);
@@ -34,7 +35,7 @@ function frameEnvironment({ narrow = false } = {}) {
             if (seedThrows) throw new Error("method denied");
             this.state.expressions.list = clone(expressions);
           },
-          setMathBounds(bounds) { this.calls.push(["setMathBounds",clone(bounds)]); this.state.graph = clone(bounds); },
+          setMathBounds(bounds) { if(this.boundsThrows)throw new Error("bounds unavailable");this.calls.push(["setMathBounds",clone(bounds)]); this.state.graph = clone(bounds); },
           getState() { this.calls.push(["getState"]); if (this.getStateThrows) throw new Error("snapshot failure"); return this.state; },
           setState(value) {
             this.calls.push(["setState",clone(value)]);
@@ -66,6 +67,39 @@ function frameEnvironment({ narrow = false } = {}) {
 }
 
 async function run() {
+  {
+    const env=frameEnvironment(),instance=env.start({advanced:true},{spec});
+    assert.equal(instance.options.lockViewport,false);assert.equal(instance.options.zoomButtons,true);
+    const expressions=clone(instance.state.expressions),seeds=instance.calls.filter(call=>call[0]==='setExpressions').length;
+    env.send({type:'replay-desmos-view',revision:0,mode:'wide'});
+    assert.deepEqual(instance.state.graph,{left:-50,right:50,bottom:-50,top:50});
+    assert.deepEqual(instance.state.expressions,expressions,'Camera must preserve the learner expressions');
+    assert.equal(instance.calls.filter(call=>call[0]==='setExpressions').length,seeds);
+    assert.deepEqual(clone(env.messages('replay-desmos-draft').at(-1).state.graph),instance.state.graph,'Camera is included in the saved graph');
+    for(const [mode,expected] of [['right',{left:-25,right:75,bottom:-50,top:50}],['up',{left:-25,right:75,bottom:-25,top:75}],['left',{left:-50,right:50,bottom:-25,top:75}],['down',{left:-50,right:50,bottom:-50,top:50}]]) {
+      env.send({type:'replay-desmos-view',revision:0,mode});assert.deepEqual(instance.state.graph,expected);
+      assert.deepEqual(instance.state.expressions,expressions,'Panning preserves expressions');
+    }
+    const beforeForged=instance.calls.length;
+    env.message({type:'replay-desmos-view',revision:0,mode:'right'},{},'https://replay.example');
+    env.send({type:'replay-desmos-view',revision:9,mode:'up'});
+    assert.equal(instance.calls.length,beforeForged,'Forged or stale panning is ignored');
+    const camera=clone(instance.state.graph);instance.state.graph={left:0,right:0,bottom:0,top:1};
+    env.send({type:'replay-desmos-view',revision:0,mode:'right'});
+    assert.equal(env.messages('replay-desmos-pan-unavailable').length,1);
+    instance.state.graph=camera;
+    const calls=instance.calls.length;
+    for(const data of [{mode:'arbitrary'},{mode:'wide',revision:1},{mode:'wide',revision:'0'}])
+      env.send({type:'replay-desmos-view',revision:0,...data});
+    assert.equal(instance.calls.length,calls);
+    env.send({type:'replay-desmos-view',revision:0,mode:'lesson'});
+    assert.deepEqual(instance.state.graph,spec.bounds);
+    instance.boundsThrows=true;
+    env.send({type:'replay-desmos-view',revision:0,mode:'wide'});
+    assert.equal(env.messages('replay-desmos-view-unavailable').length,1);
+    assert.equal(instance.destroyed,0,'A camera capability failure must leave the calculator usable');
+    env.window.emit('pagehide');
+  }
   {
     const env = frameEnvironment();
     assert.deepEqual(env.types(),["replay-desmos-ready"]);

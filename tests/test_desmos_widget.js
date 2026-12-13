@@ -89,6 +89,7 @@ function mount(env, spec, onActive) {
   assert.match(link.href, /^https:\/\/www\.desmos\.com\/calculator/);
   return { host, open, reset, status, link, dispose,
     close:button('Закрыть Desmos'),
+    wide:button('Вид −50…50'), homeView:button('Исходный вид'),
   };
 }
 async function begin(env, widget) {
@@ -101,6 +102,34 @@ async function begin(env, widget) {
 function frameMessage(env, frame, type, extra={}) { env.message({ type,...extra }, frame.contentWindow, "null"); }
 
 async function run() {
+  {
+    const env=environment(), widget=mount(env);
+    assert(widget.wide.hidden&&widget.homeView.hidden);
+    const frame=await begin(env,widget);
+    frameMessage(env,frame,'replay-desmos-ready');
+    frameMessage(env,frame,'replay-desmos-mounted',{advanced:true});
+    assert(!widget.wide.hidden&&!widget.homeView.hidden);
+    const pan=descendants(widget.host).find(node=>node.attributes.get('aria-label')==='Сдвинуть Desmos вправо');
+    assert(pan&&!pan.hidden);pan.click();
+    assert.equal(frame.contentWindow.sent.at(-1).data.mode,'right');
+    frameMessage(env,frame,'replay-desmos-draft',{state:{expressions:{list:[{id:'own',latex:'y=x^2+10'}]}}});
+    const saved=[...env.storage.values()][0];
+    widget.wide.click();
+    assert.deepEqual(JSON.parse(JSON.stringify(frame.contentWindow.sent.at(-1).data)),{type:'replay-desmos-view',revision:0,mode:'wide'});
+    widget.homeView.click();
+    assert.equal(frame.contentWindow.sent.at(-1).data.mode,'lesson');
+    assert.equal([...env.storage.values()][0],saved,'Changing camera must not reset expression drafts');
+    frameMessage(env,frame,'replay-desmos-view-unavailable',{revision:0});
+    assert(widget.wide.hidden&&widget.homeView.hidden);
+    assert.match(widget.status.textContent,/выражения сохранены/);
+    widget.dispose();const count=frame.contentWindow.sent.length;widget.wide.click();assert.equal(frame.contentWindow.sent.length,count);
+  }
+  {
+    const env=environment(),widget=mount(env),frame=await begin(env,widget);
+    frameMessage(env,frame,'replay-desmos-ready');frameMessage(env,frame,'replay-desmos-mounted',{advanced:false});
+    assert(widget.wide.hidden&&widget.homeView.hidden);const before=frame.contentWindow.sent.length;
+    widget.wide.click();assert.equal(frame.contentWindow.sent.length,before);widget.dispose();
+  }
   {
     const env = environment(), widget = mount(env);
     assert.equal(env.fetches.length, 0); assert.equal(env.scripts().length, 0); assert.equal(env.frames().length, 0);

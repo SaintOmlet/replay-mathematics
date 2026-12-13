@@ -9,7 +9,7 @@ vm.runInContext(readFileSync("frontend/desmos-lessons.js", "utf8"), context);
 const api = context.window.ReplayDesmosLessons;
 const ids = [...api.ids()];
 assert.equal(new Set(ids).size, ids.length);
-assert.ok(ids.length === 59, `Expected 59 explicitly curated themes, got ${ids.length}`);
+assert.ok(ids.length === 63, `Expected 63 explicitly curated themes, got ${ids.length}`);
 const curriculum = spawnSync("python", ["-B", "-c", "import json; from backend.curriculum import TOPICS; print(json.dumps([t['id'] for t in TOPICS]))"], {encoding:"utf8"});
 assert.equal(curriculum.status, 0, curriculum.stderr);
 const existing = new Set(JSON.parse(curriculum.stdout));
@@ -92,13 +92,13 @@ tables(['g8-coordinate-geometry','g8-circle-equations-construction'],(r,id)=>clo
 tables(['g8-modulus-solutions'],(r,id)=>close(number(r[1]),Math.abs(number(r[0])**2-4),id));
 tables(['g9-nonlinear-systems','g9-course-models','g9-authored-text-models','g9-complete-nonlinear-systems'],(r,id)=>{const x=number(r[0]);close(number(r[1]),x*x,id);close(number(r[2]),2*x+3,id);});
 tables(['g9-plane-inequalities','g9-course-regions'],(r,id)=>{close(number(r[1]),number(r[0])**2-1,id);close(number(r[2]),3,id);assert.ok(number(r[1])<=number(r[2]));});
-tables(['g8-course-coordinates','g7-lines-and-graphical-systems'],(r,id)=>close(2*number(r[0])+3*number(r[1]),6,id));
-tables(['g9-unit-circle','g9-course-trig-circle'],(r,id)=>{const t=number(r[0]);close(number(r[1]),Math.cos(t),id);close(number(r[2]),Math.sin(t),id);});
+tables(['g8-course-coordinates','g7-lines-and-graphical-systems','g7-authored-points-lines-order'],(r,id)=>close(2*number(r[0])+3*number(r[1]),6,id));
+tables(['g9-unit-circle','g9-course-trig-circle','g9-authored-unit-circle'],(r,id)=>{const t=number(r[0]);close(number(r[1]),Math.cos(t),id);close(number(r[2]),Math.sin(t),id);});
 tables(['g9-trig-identities'],(r,id)=>close(number(r[1]),Math.sin(number(r[0]))**2+Math.cos(number(r[0]))**2,id));
 tables(['g9-angle-formulas'],(r,id)=>close(number(r[1]),Math.sin(number(r[0])+Math.PI/3),id));
 tables(['g9-course-trig-reduction'],(r,id)=>{close(number(r[1]),Math.sin(number(r[0])/2),id);close(number(r[2]),Math.cos(number(r[0])/2),id);});
 tables(['g9-course-sum-product'],(r,id)=>{const x=number(r[0]);close(number(r[1]),Math.sin(3*x)+Math.sin(x),id);close(number(r[2]),2*Math.sin(2*x)*Math.cos(x),id);});
-tables(['g9-course-trig-properties'],(r,id)=>{const x=number(r[0]),s=Math.sin(x),c=Math.cos(x);close(number(r[1]),s,id);close(number(r[2]),c,id);close(number(r[3]),Math.abs(c)<1e-12?undefined:s/c,id);close(number(r[4]),Math.abs(s)<1e-12?undefined:c/s,id);});
+tables(['g9-course-trig-properties','g9-exact-periodic-trig-properties'],(r,id)=>{const x=number(r[0]),s=Math.sin(x),c=Math.cos(x);close(number(r[1]),s,id);close(number(r[2]),c,id);close(number(r[3]),Math.abs(c)<1e-12?undefined:s/c,id);close(number(r[4]),Math.abs(s)<1e-12?undefined:c/s,id);});
 tables(['g9-dot-product','g9-course-vectors','g9-geometric-vectors-and-angles'],(r,id)=>{const t=number(r[0]);close(number(r[1]),2*Math.cos(t),id);close(number(r[2]),2*Math.sin(t),id);close(number(r[3]),6*Math.cos(t),id);});
 tables(['g9-plane-isometries'],(r,id)=>{close(number(r[3]),-number(r[1]),id);close(number(r[4]),number(r[2]),id);});
 tables(['g9-similarity-homothety','g9-whole-figure-transformations'],(r,id)=>{close(number(r[3]),2*number(r[1]),id);close(number(r[4]),2*number(r[2]),id);});
@@ -106,5 +106,6 @@ tables(['g9-course-probability','g9-geometric-probability-measures'],(r,id)=>clo
 tables(['g9-coordinates-vectors'],(r,id)=>{
   const vectors={u:[3,1],v:[-1,2],'u+v':[3-1,1+2]}; close(number(r[1]),vectors[r[0]][0],id);close(number(r[2]),vectors[r[0]][1],id);
 });
+tables(['g9-authored-triangle-text-models'],(r,id)=>{const x=number(r[0]);close(number(r[1]),x,id);close(number(r[2]),20-x,id);});
 assert.deepEqual([...checked].sort(),ids.sort(),'Every lesson table must have an independent math check');
 console.log(`Desmos lessons checks passed: ${ids.length} curated curriculum topics, exclusions, immutable copies and every alternative table checked independently.`);

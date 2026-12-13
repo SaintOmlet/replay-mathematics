@@ -89,12 +89,14 @@
     const reset=document.createElement('button');
     reset.type='button'; reset.className='btn plain compact'; reset.textContent='Сбросить построение';
     actions.append(reset);
-    card.append(heading,canvas,instructions,inputStatus,controls,actions,details);
+    const instructionView=window.ReplayInputHelp?.prepare(instructions,spec.reference?'Пунктир — заданный график. Сплошная линия — твой.':'Измени числа или перетащи точки.')||instructions;
+    card.append(heading,canvas,inputStatus,controls,actions,instructionView,details);
     element.replaceChildren(card);
     const context=canvas.getContext('2d');
     let frame=0;
     let plot=null;
     let drag=null;
+    let dragPointer=null,navigation=null;
     let disposed=false;
 
     function syncAnswer() {
@@ -154,12 +156,19 @@
         updateTable();
         if(!context||canvas.clientWidth<75) return;
         context.clearRect(0,0,canvas.width,canvas.height);
-        plot=window.MathLab.createPlot(canvas,context);
+        plot=window.MathLab.createPlot(canvas,context,navigation?.view());
         let view=spec.view||{xmin:-10,xmax:10,ymin:-10,ymax:10};
         if(spec.model==='circle') {
           const r=Math.sqrt(state.r2)+1;
           view={xmin:Math.min(view.xmin,state.h-r),xmax:Math.max(view.xmax,state.h+r),
             ymin:Math.min(view.ymin,state.k-r),ymax:Math.max(view.ymax,state.k+r)};
+        } else {
+          // Automatic fit includes the current learner's handles, so shifting a
+          // line/vertex beyond the original task window never hides its controls.
+          // A manually moved viewport still takes priority in createPlot.
+          const points=handles();
+          view={xmin:Math.min(view.xmin,...points.map(p=>p[0]-2)),xmax:Math.max(view.xmax,...points.map(p=>p[0]+2)),
+            ymin:Math.min(view.ymin,...points.map(p=>p[1]-2)),ymax:Math.max(view.ymax,...points.map(p=>p[1]+2))};
         }
         const domain=plot.axes([view.xmin,view.xmax],[view.ymin,view.ymax],spec.model==='circle',view);
         function circle(parameters,color) {
@@ -177,6 +186,7 @@
         else plot.curve(x=>evaluate(spec.model,state,x),domain,{color:blue});
         (spec.points||[]).forEach(point=>plot.point(point.x,point.y,green,5));
         handles().forEach(([x,y])=>plot.point(x,y,blue,6));
+        navigation?.refresh();
       });
     }
 
@@ -217,7 +227,7 @@
       syncAnswer();draw();answer.dispatchEvent(new Event('input',{bubbles:true}));
     });
     canvas.addEventListener('pointerdown',event=>{
-      if(disposed||!plot||controls.disabled) return;
+      if(disposed||!plot||controls.disabled||event.button>0||drag!==null||navigation?.isInteracting()) return;
       const bounds=canvas.getBoundingClientRect();
       const x=event.clientX-bounds.left,y=event.clientY-bounds.top;
       const distances=handles().map(([hx,hy])=>{
@@ -226,10 +236,11 @@
       const closest=Math.min(...distances);
       drag=closest<=18?distances.indexOf(closest):null;
       if(drag===null) return;
+      dragPointer=event.pointerId;
       event.preventDefault();canvas.setPointerCapture(event.pointerId);
     });
     canvas.addEventListener('pointermove',event=>{
-      if(disposed||drag===null||!plot||controls.disabled) return;
+      if(disposed||drag===null||event.pointerId!==dragPointer||!plot||controls.disabled) return;
       const bounds=canvas.getBoundingClientRect();
       const [x,y]=plot.coordinates(event.clientX-bounds.left,event.clientY-bounds.top);
       const values=spec.model==='circle' ? (drag===0?{h:x,k:y}:{r2:(x-state.h)**2+(y-state.k)**2}) : spec.model==='line' ? (drag===0?{b:y}:{m:y-state.b}) :
@@ -237,13 +248,15 @@
       spec.parameters.filter(parameter=>Object.hasOwn(values,parameter.key)).forEach(parameter=>setParameter(parameter,values[parameter.key]));
       syncAnswer();draw();answer.dispatchEvent(new Event('input',{bubbles:true}));
     });
-    const release=()=>{drag=null;};
+    const release=event=>{if(event.pointerId===dragPointer){drag=null;dragPointer=null;}};
     canvas.addEventListener('pointerup',release);
     canvas.addEventListener('pointercancel',release);
     canvas.addEventListener('lostpointercapture',release);
+    navigation=window.MathLab.mountViewport?.(canvas,{getPlot:()=>plot,redraw:draw,container:card,
+      canStart:()=>!disposed&&!controls.disabled&&drag===null});
     syncAnswer();draw();
     const observer=new ResizeObserver(draw);observer.observe(canvas);
-    return ()=>{disposed=true;observer.disconnect();if(frame) cancelAnimationFrame(frame);};
+    return ()=>{disposed=true;navigation?.destroy();observer.disconnect();if(frame) cancelAnimationFrame(frame);};
   }
 
   window.ReplayGraphExercise={mount,evaluate,formula,initialValues};
