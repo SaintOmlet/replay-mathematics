@@ -2,6 +2,9 @@
   'use strict';
   const actions=new Set(['login','register','recover','change-password']);
   const base='/vendor/altcha/2.3.0/';
+  // Fetch rejects with this explicit reason for expected lifecycle cancellation.
+  // Real network errors remain Error objects and retain ALTCHA's normal logging.
+  const cancellationReason=()=>({name:'AbortError',message:'Verification no longer needed.',expected:true});
   let loading;
   function loadWidget() {
     if(!loading)loading=import(base+'altcha.js').then(()=>import(base+'ru.js')).catch(error=>{loading=null;throw error;});
@@ -38,12 +41,12 @@
       ready,
       proof:()=>disposed?'':payload,
       reset() {
-        if(disposed)return;clear();requests.abort();requests=new AbortController();
+        if(disposed)return;clear();requests.abort(cancellationReason());requests=new AbortController();
         if(!loaded||!widget)return;
         try {widget.reset();verify();}catch(error){failure();}
       },
       dispose() {
-        if(disposed)return;disposed=true;payload='';requests.abort();
+        if(disposed)return;disposed=true;payload='';requests.abort(cancellationReason());
         if(widget){widget.removeEventListener('load',onload);widget.removeEventListener('statechange',statechange);widget.removeEventListener('verified',verified);try{if(loaded)widget.reset();}catch(error){/* Detached third-party components cannot block route cleanup. */}widget.remove();}
         status.remove();
       }

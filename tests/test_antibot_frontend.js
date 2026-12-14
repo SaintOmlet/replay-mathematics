@@ -29,6 +29,23 @@ const context={window:{},document:{createElement:tag=>new Element(tag)},Promise,
   control.dispose();assert.equal(secondSignal.aborted,true,'Leaving the form aborts a pending HTTP challenge before it can launch another worker');assert.equal(widget.removed,true);assert.equal(widget.resets,2,'Disposal aborts an active worker');widget.emit('verified',{payload:'late-proof'});assert.equal(control.proof(),'');
   let release;const slowHost=new Element('div'),slow=context.window.ReplayAntibot.mount(slowHost,{action:'login',onChange(){},load:()=>new Promise(resolve=>release=resolve)});await Promise.resolve();slow.dispose();release();await slow.ready;assert.equal(slowHost.children.length,1,'Leaving a route before import finishes never mounts a worker');
   const failedHost=new Element('div'),failed=context.window.ReplayAntibot.mount(failedHost,{action:'recover',onChange(){},load:async()=>{throw new Error('Network unavailable');}});await failed.ready;assert.match(failedHost.children[0].textContent,/не загрузилась/);assert.equal(failed.proof(),'');
+  // Exercise actual Fetch cancellation instead of a mock promise: a data URL
+  // keeps the test deterministic and makes no request to any external service.
+  context.fetch=(url,options)=>{fetchOptions=options;return fetch('data:text/plain,unused',options);};
+  const nativeHost=new Element('div'),native=context.window.ReplayAntibot.mount(nativeHost,{action:'login',onChange(){},load:async()=>{}});await native.ready;
+  const nativeWidget=nativeHost.children.find(node=>node.tag==='altcha-widget');nativeWidget.emit('load');
+  const beforeReset=nativeWidget.configuration.customfetch('/api/auth/challenge?action=login',{}),resetSignal=fetchOptions.signal;native.reset();
+  await assert.rejects(beforeReset,error=>error===resetSignal.reason&&error.name==='AbortError'&&error.expected===true,'Reset really aborts Fetch with its explicit lifecycle reason');assert(!(resetSignal.reason instanceof Error));
+  const beforeDispose=nativeWidget.configuration.customfetch('/api/auth/challenge?action=login',{}),disposeSignal=fetchOptions.signal;native.dispose();
+  await assert.rejects(beforeDispose,error=>error===disposeSignal.reason,'Disposal really aborts Fetch rather than manufacturing a response or leaving a pending promise');assert.notEqual(resetSignal.reason,disposeSignal.reason,'Each cancellation has its own record that native Fetch may annotate');
+  const realError=new TypeError('Failed to fetch');context.fetch=async()=>{throw realError;};
+  const errorHost=new Element('div'),errorControl=context.window.ReplayAntibot.mount(errorHost,{action:'login',onChange(){},load:async()=>{}});await errorControl.ready;
+  const errorWidget=errorHost.children.find(node=>node.tag==='altcha-widget');errorWidget.emit('load');
+  await assert.rejects(errorWidget.configuration.customfetch('/api/auth/challenge?action=login',{}),error=>error===realError,'Genuine fetch errors are forwarded unchanged');errorControl.dispose();
+  // Check the logging distinction against the actual pinned vendor function.
+  const vendor=fs.readFileSync('frontend/vendor/altcha/2.3.0/altcha.js','utf8'),loggerSource=vendor.match(/function x\(\.\.\.r\) \{[\s\S]*?\n  \}/)?.[0];assert(loggerSource);
+  const operationalErrors=[];const vendorLogger=vm.runInNewContext('('+loggerSource+')',{Error,h:()=>false,Ye:()=> 'altcha',console:{error:(...args)=>operationalErrors.push(args),log(){}}});
+  vendorLogger(disposeSignal.reason);assert.equal(operationalErrors.length,0,'An expected lifecycle cancellation is not an operational error in ALTCHA');vendorLogger(realError);assert.equal(operationalErrors.length,1,'Actual operational errors keep their original vendor console logging');
   assert.throws(()=>context.window.ReplayAntibot.mount(new Element('div'),{action:'arbitrary',onChange(){}}),/Unknown/);
   const root='frontend/vendor/altcha/2.3.0/',manifest=JSON.parse(fs.readFileSync(root+'manifest.json','utf8'));assert.equal(manifest.version,'2.3.0');assert.equal(manifest.license,'MIT');
   for(const [name,hash] of Object.entries(manifest.files))assert.equal(crypto.createHash('sha256').update(fs.readFileSync(root+name)).digest('hex'),hash, name+' must match the verified official package');
